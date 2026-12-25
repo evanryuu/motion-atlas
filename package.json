@@ -4,10 +4,12 @@
   "version": "0.2.0",
   "scripts": {
     "start": "python3 -m http.server 8080 -d public --bind 127.0.0.1",
-    "test": "node tests/check.cjs && node tests/hip.cjs && node tests/explore.cjs",
-    "clips": "bash tools/build.sh"
+    "test": "node tests/check.cjs && node tests/hip.cjs && node tests/explore.cjs && node tests/site.cjs",
+    "clips": "bash tools/build.sh",
+    "deploy": "cf deploy ./public"
   },
   "devDependencies": {
-    "@napi-rs/canvas": "^0.1.80"
+    "@napi-rs/canvas": "^0.1.80",
+    "cf": "1.0.0"
   }
 }

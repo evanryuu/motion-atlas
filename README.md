@@ -27,6 +27,11 @@ npm test    # 运行 3D 拾取、80 条数据完整性、安全分流与髋部�
 - `tools/`：视频动画与位置讲解生成脚本（重绘需 Node.js、FFmpeg、`@napi-rs/canvas` 与 Noto Sans CJK 字体）
 - `tests/`：自动化校验套件
 
-## 静态部署
+## 持续集成和发布
 
-直接将 `public/` 目录部署为 Cloudflare Workers Static Assets 静态资源即可，无需构建步骤或 API 密钥。
+Cloudflare Workers Builds 监听本仓库的 `main` 分支。推送或合并后，Cloudflare 在仓库根目录安装依赖，先运行 `npm test`，通过后再执行 `npm run deploy`。其他分支和未合并的 PR 不会发布到生产环境。
+
+- [生产站点](https://hip.evanryuu.me/) 使用 Worker `hip-motion`，只上传 `public/`。部署目标及 HTML 路径处理方式见 [cloudflare.config.ts](cloudflare.config.ts)。
+- 触发器 `Motion Atlas production` 位于 Cloudflare 控制台的 Workers & Pages → hip-motion → Settings → Builds。凭据由 Cloudflare 管理，无需在 GitHub 保存密钥。
+- 在 hip-motion 的 Builds 中按提交号查看执行日志。失败后修复并推送，或重试原构建。需要回滚时，在 Deployments 中选择上一个正常版本。
+- 本地可运行 `npm test`。安装开发依赖后用 `npm run deploy -- --dry-run` 检查打包。直接运行 `npm run deploy` 会发布生产版本。
