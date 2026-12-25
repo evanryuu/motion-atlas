@@ -1,35 +1,87 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow,noarchive">
-<meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0b1020">
-<link rel="icon" href="/mark.svg">
-<title>Motion Atlas · 身体地图</title>
-<link rel="stylesheet" href="/theme.css?v=2">
-<script defer src="/body.js"></script>
-<script defer src="/conditions.js"></script>
-<script defer src="/map.js?v=2"></script>
-<script defer src="/explore.js?v=3"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0b0e14">
+  <link rel="icon" href="/mark.svg">
+  <title>Motion Atlas · 运动解剖与康复指南</title>
+  <link rel="stylesheet" href="/theme.css?v=3">
+  <script defer src="/data/regions.js?v=3"></script>
+  <script defer src="/data/media.js?v=3"></script>
+  <script defer src="/data/conditions-upper.js?v=3"></script>
+  <script defer src="/data/conditions-trunk.js?v=3"></script>
+  <script defer src="/data/conditions-knee.js?v=3"></script>
+  <script defer src="/data/conditions-ankle.js?v=3"></script>
+  <script defer src="/conditions.js?v=3"></script>
+  <script defer src="/body.js?v=3"></script>
+  <script defer src="/map.js?v=3"></script>
+  <script defer src="/explore.js?v=3"></script>
 </head>
 <body>
-<header><div class="brand"><svg width="31" height="31" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.5"><path d="M3 29 12 9l9 21 9-21 7 17"/><circle cx="30" cy="9" r="3" fill="currentColor"/></svg>Motion Atlas</div><nav aria-label="主要功能"><a href="#map">身体地图</a><a href="#library">运动损伤库</a><a href="#videos">视频库</a></nav><div class="nav"><button id="help">使用须知</button><a href="/hip" class="navlink">髋部跟练 ↗</a></div></header>
-<main id="map">
-<section id="model">
- <div class="layers"><button id="outer" aria-pressed="true">体表</button><button id="inner" aria-pressed="false">骨骼</button></div>
- <div class="space" id="viewport">
-  <div class="orbit"></div><canvas id="person" width="460" height="850" aria-label="人体模型，可左右拖动旋转。也可按部位列表选择。"></canvas>
-  <div id="tags"></div>
- </div>
- <div class="angles"><button data-yaw="0">正面</button><button data-yaw="1.57">侧面</button><button data-yaw="3.14159">背面</button><button id="list">☷　部位</button></div>
- <p class="hint" id="hint">左右拖动旋转 · 点身体或标签选位置</p>
-</section>
-<section id="panel"><div id="content"></div></section>
-</main>
-<section id="explore" hidden></section>
-<footer><span>成人日常运动参考 · 模型只示意大致位置</span><button id="sources">资料来源 ↗</button></footer>
-<dialog id="modal"><div class="dialogTop"><b id="modalTitle"></b><button id="close" aria-label="关闭">×</button></div><div id="modalBody"></div></dialog>
-<noscript>需要启用 JavaScript 才能旋转人体和选择部位。</noscript>
-</body></html>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#map">
+        <svg width="26" height="26" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 29 13 10l8 19 8-19 7 16"/>
+          <circle cx="29" cy="10" r="2.8" fill="currentColor"/>
+        </svg>
+        Motion Atlas
+      </a>
+      <nav class="main-nav" aria-label="主要功能">
+        <a href="#map">身体地图</a>
+        <a href="#library">运动损伤库</a>
+        <a href="#videos">视频库</a>
+      </nav>
+      <div class="header-actions">
+        <button id="help" class="ghost-btn">安全与说明</button>
+        <a href="/hip" class="pill-link">髋部跟练 ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="map">
+    <section id="model">
+      <div class="segmented layers" role="group" aria-label="视图图层">
+        <button id="outer" aria-pressed="true">体表视图</button>
+        <button id="inner" aria-pressed="false">骨骼示意</button>
+      </div>
+      <div class="space" id="viewport">
+        <div class="orbit" aria-hidden="true"></div>
+        <canvas id="person" width="460" height="850" aria-label="交互式 3D 人体模型，可左右拖动旋转或点击身体部位"></canvas>
+        <div id="tags"></div>
+      </div>
+      <div class="segmented angles" role="group" aria-label="视角切换">
+        <button data-yaw="0" aria-pressed="true">正面</button>
+        <button data-yaw="1.57" aria-pressed="false">侧面</button>
+        <button data-yaw="3.14159" aria-pressed="false">背面</button>
+        <button id="list">全部部位</button>
+      </div>
+      <p class="hint" id="hint">左右拖动旋转模型 · 点击体表或标签定位区域</p>
+    </section>
+
+    <section id="panel" aria-live="polite">
+      <div id="content"></div>
+    </section>
+  </main>
+
+  <section id="explore" hidden></section>
+
+  <footer class="site-footer">
+    <span>Motion Atlas · 面向成人运动人群的运动解剖与康复科普，不替代临床医疗诊断</span>
+    <button id="sources">参考指南与医学文献 ↗</button>
+  </footer>
+
+  <dialog id="modal">
+    <div class="dialog-top">
+      <strong id="modalTitle"></strong>
+      <button id="close" aria-label="关闭">×</button>
+    </div>
+    <div id="modalBody"></div>
+  </dialog>
+
+  <noscript>请启用 JavaScript 以使用 3D 身体地图、检索运动损伤库及播放示范视频。</noscript>
+</body>
+</html>

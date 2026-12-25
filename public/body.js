@@ -82,7 +82,7 @@ function draw(yaw,selected,side=0,bones=false){
  for(let i=0;i<V.length;i++){
   let v=V[i],s=v[3]*ct+v[5]*st,f=v[5]*ct-v[3]*st,j=i*3
   P[j]=W/2+(v[0]*ct+v[2]*st)*sc;P[j+1]=H/2+(v[1]-922)*sc;P[j+2]=v[2]*ct-v[0]*st
-  shade[i]=.14+.75*Math.max(0,-.49*s-.58*v[4]+.61*f)+.17*Math.max(0,f)+.48*(1-Math.abs(f))**3
+  shade[i]=.16+.72*Math.max(0,-.46*s-.56*v[4]+.64*f)+.16*Math.max(0,f)+.38*(1-Math.abs(f))**3
  }
  const colors=ids.map(s=>{let [nm,d]=s.split(':');return nm===selected&&(!side||!+d||side==d)})
  for(let q=0;q<T.length;q++){
@@ -96,10 +96,10 @@ function draw(yaw,selected,side=0,bones=false){
    if(B<-.00001||C<-.00001||B+C>1.00001)continue
    let Z=base+db*B+dc*C+kind*1000,k=Y*W+X;if(depth[k]>=Z)continue
    depth[k]=Z;if(!kind||regs[k]<0)regs[k]=id
-   let m=k*4,L=Math.min(1.15,light+ls*B+lt*C)
-   if(kind){data[m]=78+L*166;data[m+1]=121+L*132;data[m+2]=169+L*88;data[m+3]=245}
-   else if(sel){data[m]=35+125*L;data[m+1]=115+148*L;data[m+2]=82+124*L;data[m+3]=bones?174:255}
-   else{data[m]=20+L*174;data[m+1]=34+L*187;data[m+2]=75+L*170;data[m+3]=bones?65:255}
+   let m=k*4,L=Math.min(1.12,light+ls*B+lt*C)
+   if(kind){data[m]=155+L*92;data[m+1]=164+L*86;data[m+2]=176+L*76;data[m+3]=245}
+   else if(sel){data[m]=26+64*L;data[m+1]=112+114*L;data[m+2]=92+88*L;data[m+3]=bones?175:255}
+   else{data[m]=44+L*142;data[m+1]=52+L*148;data[m+2]=66+L*154;data[m+3]=bones?62:255}
   }
  }
  ctx.putImageData(buf,0,0)

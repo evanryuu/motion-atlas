@@ -1,153 +1,654 @@
-// Shareable routes contain only public catalog keys. Searches stay in memory.
-const guides={
- shoulder:['肩痛，先分清三个位置','肩外侧 / 肱二头肌长头腱 / 肩锁关节','imp bicep ac3'],
- hip:['深蹲髋痛，痛在哪一侧？','关节深处 / 髂腰肌 / 臀肌腱','fai psoas gtp'],
- knee:['膝盖痛，在髌骨哪里？','髌股关节 / 髌腱 / 半月板','pf pat men'],
- elbow:['肘内、肘外和肘窝','网球肘 / 高尔夫球肘 / 二头肌远端','ten gol dist'],
- wrist:['握杠手腕痛，先看哪一侧？','拇指侧 / 小指侧 / 腕管','deq tfcc carp'],
- ankle:['跟腱、足跟和脚踝','跟腱 / 足底筋膜 / 胫后肌腱','ach plant tib']
+// 运动损伤库、独立损伤详情页 (#condition/<id>)、增强横向对比与视频播放页
+// 站内搜索与对比仅保存在当前页面内存中；分享链接仅包含公开目录键值。
+
+const byId = id => conditions.find(c => c.id === id);
+const bucket = $('explore');
+let compare = [];
+let lastY = 0;
+let mediaURL = '';
+let pendingMedia = null;
+
+const areaOptions = () =>
+  '<option value="">全部解剖部位</option>' +
+  groups.map(([name, keys]) =>
+    '<optgroup label="' + name + '">' +
+    keys.split(' ').map(k => '<option value="' + k + '">' + regions[k][0] + '</option>').join('') +
+    '</optgroup>'
+  ).join('');
+
+const training = ['卧推', '深蹲', '硬拉', '推举', '引体向上', '划船', '弯举', '臂屈伸', '腿举', '箭步蹲', '跑步', '跳跃', '俯卧撑', '骑行'];
+
+const clean = s => String(s || '').toLowerCase().replace(/[，、·（）()\s-]/g, '');
+
+function matches(c, k, q, level = '') {
+  if (k && !c.areas.includes(k)) return false;
+  if (level === 'urgent' && !c.alert) return false;
+  if (level === 'manage' && c.alert) return false;
+  if (!q || !q.trim()) return true;
+  const hay = clean([
+    c.name, c.en, c.also, c.spot, c.clues, c.lifts,
+    (c.subRegions || []).join(' '),
+    ...c.areas.map(x => regions[x]?.[0] || '全身')
+  ].join(' '));
+  return q.trim().split(/\s+/).every(word => hay.includes(clean(word)));
 }
-const hospital=[
- ['肩胛与肩袖 · 站姿一','BYByzusYlk4','shoulder back arm'],
- ['肩胛与肩袖 · 站姿二','xs-SbGqtBP8','shoulder back arm'],
- ['坐姿胸椎转动','hFXmb7wy_No','back'],
- ['臀中肌训练 · 初阶','00F9lhGJYko','hip glute'],
- ['臀桥 · 初阶','NhisKl88VOA','glute hip ham low'],
- ['小腿腓肠肌伸展','-IMZ90bI0Io','calf ankle'],
- ['站姿髋外展','apu4gRKY0fY','hip glute'],
- ['伸膝','0TyUPU-SgTI','knee quad'],
- ['站姿屈膝','9QaAZGzRNAQ','ham knee'],
- ['坐下与起立','m_ZNP4p-sDQ','hip knee quad'],
- ['提踵','CcdYOdt0MiU','calf ankle'],
- ['足弓伸展','r2peuF3UmJM','foot']
-]
-const areaMovies={hip:['m1','m2','m4','m5'],glute:['m1','m4','m5']}
-const byId=id=>conditions.find(c=>c.id===id)
-const bucket=$('explore')
-let compare=[],lastY=0,mediaURL='',pendingMedia=null
-const areaOptions=()=>'<option value="">全身部位</option>'+groups.map(([name,keys])=>'<optgroup label="'+name+'">'+keys.split(' ').map(k=>'<option value="'+k+'">'+regions[k][0]+'</option>').join('')+'</optgroup>').join('')
-const training=['卧推','深蹲','硬拉','引体向上','推举','弯举','跑步','骑行','划船','跳跃','俯卧撑','臂屈伸','腿举']
-const clean=s=>s.toLowerCase().replace(/[，、·（）\s-]/g,'')
-function matches(c,k,q){
- if(k&&!c.areas.includes(k))return false
- let hay=clean([c.name,c.also,c.spot,c.clues,c.lifts,...c.areas.map(x=>regions[x]?.[0]||'全身')].join(' '))
- return q.trim().split(/\s+/).every(word=>hay.includes(clean(word)))
+
+function sourceName(url) {
+  if (url.includes('pubmed.ncbi.nlm.nih.gov')) return 'PubMed / JOSPT';
+  if (url.includes('bjsm.bmj.com')) return 'BJSM';
+  if (url.includes('orthoinfo.aaos.org')) return 'AAOS';
+  if (url.includes('clevelandclinic')) return 'Cleveland Clinic';
+  if (url.includes('nih.gov')) return 'NCBI';
+  if (url.includes('hss.edu')) return 'HSS';
+  return 'NHS';
 }
-function card(c){
- const k=c.areas[0],source=c.url.includes('clevelandclinic')?'Cleveland Clinic':c.url.includes('nih.gov')?'NCBI':c.url.includes('hss.edu')?'HSS':'NHS'
- const guide=Object.keys(guides).find(key=>guides[key][2].split(' ').includes(c.id))
- return `<article class="condition"><div class="between"><small>${c.alert?'先就医评估':'位置线索'}　/　${c.spot}</small><button data-pin="${c.id}" aria-pressed="${compare.includes(c.id)}">${compare.includes(c.id)?'✓ 已选':'＋ 对比'}</button></div>
- <h3>${c.name}</h3><p>${c.clues}</p><div class="lifts">${c.lifts.split(' ').map(l=>'<span>'+l+'</span>').join('')}</div>
- <p class="advice${c.alert?' caution':''}">${c.care}</p>
- <div class="links">${guide?'<a href="#watch/guide-'+guide+'">▶ 位置讲解</a>':!c.alert&&regions[k]?.[3]?'<a href="#videos/'+k+'">看部位示范</a>':''}<a href="${c.url}" target="_blank" rel="noopener noreferrer">${source} 原文 ↗</a></div></article>`
+
+function riskBadge(c) {
+  if (c.alert) return '<span class="badge badge-urgent">优先临床评估</span>';
+  if (c.severity === 'assess') return '<span class="badge badge-assess">建议关注评估</span>';
+  return '<span class="badge badge-manage">常规负荷管理</span>';
 }
-function results(){
- const k=$('area').value,q=$('search').value
- const list=conditions.filter(c=>matches(c,k,q))
- $('resultCount').textContent=list.length+' 条'
- $('cards').innerHTML=list.map(card).join('')||'<div class="empty">没有匹配的条目。可以换成更短的关键词，或清空部位筛选。<br><button data-reset>清空筛选</button></div>'
- bucket.querySelectorAll('[data-lift]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lift===q))
- $('inRegion').innerHTML=k&&regions[k][3]?'<a href="#videos/'+k+'">'+regions[k][0]+'视频 →</a>':''
+
+function card(c) {
+  const k = c.areas[0];
+  const guide = Object.keys(guides).find(key => guides[key][2].split(' ').includes(c.id));
+  const pinned = compare.includes(c.id);
+  return `
+    <article class="condition">
+      <div class="cond-meta">
+        ${riskBadge(c)}
+        <button class="pin-btn" data-pin="${c.id}" aria-pressed="${pinned}">${pinned ? '✓ 已选对比' : '＋ 加入对比'}</button>
+      </div>
+      <h3><a href="#condition/${c.id}">${c.name}</a></h3>
+      ${c.en ? `<div class="cond-en">${c.en}</div>` : ''}
+      <div class="cond-spot">常见位置：${c.spot}</div>
+      <p class="cond-clues">${c.clues}</p>
+      <div class="lifts">${c.lifts.split(' ').slice(0, 5).map(l => '<span>' + l + '</span>').join('')}</div>
+      <p class="cond-care${c.alert ? ' caution' : ''}">${c.care}</p>
+      <div class="cond-actions">
+        <a href="#condition/${c.id}">查看完整指南 →</a>
+        ${guide
+          ? `<a href="#watch/guide-${guide}" style="color:var(--muted)">▶ 位置讲解</a>`
+          : (!c.alert && regions[k]?.[3] ? `<a href="#videos/${k}" style="color:var(--muted)">示范视频</a>` : `<a href="${c.url}" target="_blank" rel="noopener noreferrer" style="color:var(--muted)">${sourceName(c.url)} ↗</a>`)}
+      </div>
+    </article>
+  `;
 }
-function comparison(){
- $('selection').innerHTML=compare.length?'<div class="between"><b>并排看　'+compare.length+' / 3</b><button data-clear>清空</button></div>'+(compare.length===1?'<p>'+byId(compare[0]).name+' 已选，再选一项对比。</p>':'<div class="tableWrap"><table>'+[['name','问题'],['spot','位置'],['clues','表现'],['care','下一步']].map(([prop,label])=>'<tr><th>'+label+'</th>'+compare.map(id=>'<td>'+byId(id)[prop]+(prop==='name'?' <button data-pin="'+id+'" aria-label="移除'+byId(id).name+'">×</button>':'')+'</td>').join('')+'</tr>').join('')+'</table></div>'):''
- $('selection').hidden=!compare.length
+
+function results() {
+  const k = $('area') ? $('area').value : '';
+  const q = $('search') ? $('search').value : '';
+  const level = $('level') ? $('level').value : '';
+  const list = conditions.filter(c => matches(c, k, q, level));
+  if ($('resultCount')) $('resultCount').textContent = '共 ' + list.length + ' 条运动医学条目';
+  if ($('cards')) {
+    $('cards').innerHTML = list.map(card).join('') ||
+      '<div class="empty">没有找到匹配的条目。可以缩短关键词、换用常见训练动作名，或清空部位筛选。<br><button data-reset>清空全部筛选</button></div>';
+  }
+  bucket.querySelectorAll('[data-lift]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lift === q)));
+  if ($('inRegion')) {
+    $('inRegion').innerHTML = k && regions[k]?.[3] ? `<a href="#videos/${k}">查看${regions[k][0]}示范视频 →</a>` : '';
+  }
 }
-function library(k){
- bucket.innerHTML=`<div class="eyebrow">MOTION ATLAS　/　${conditions.length} 条</div><h1>运动损伤库</h1>
- <p>记得是哪个动作疼，就搜动作。挑两三项并排看，方便和医生说清楚。结果按部位整理，不代表患病概率。</p>
- <div class="notice">突然剧痛、关节锁死、不能负重、新发明显无力，请立即就医。<button data-act="help">更多就医提示 ↗</button></div>
- <div class="filters"><input type="search" id="search" aria-label="搜索动作、症状、名称" placeholder="搜训练动作、痛点或名称" maxlength="80"><select id="area" aria-label="部位">${areaOptions()}</select></div>
- <div class="chips">${training.map(l=>'<button data-lift="'+l+'">'+l+'</button>').join('')}</div>
- <div id="selection" hidden></div><div class="between summary"><span id="resultCount" aria-live="polite"></span><span id="inRegion"></span><button data-reset>清空筛选</button></div><div id="cards"></div>`
- $('area').value=k
- $('area').onchange=results
- $('search').oninput=results
- results();comparison()
+
+function comparison() {
+  const sel = $('selection');
+  if (!sel) return;
+  if (!compare.length) {
+    sel.innerHTML = '';
+    sel.hidden = true;
+    return;
+  }
+  const items = compare.map(byId).filter(Boolean);
+  if (items.length === 1) {
+    sel.innerHTML = `
+      <div class="between">
+        <strong>横向对比 · 1 / 3</strong>
+        <button class="text-link-btn" data-clear>清空</button>
+      </div>
+      <p style="font-size:13.5px;margin-top:6px">已选择「${items[0].name}」，再点选 1–2 项即可并排查看鉴别区别与替代方案。</p>
+    `;
+  } else {
+    const rows = [
+      ['疼痛位置', c => c.spot],
+      ['常见诱发动作', c => c.lifts],
+      ['核心症状特征', c => c.clues],
+      ['训练调整与建议', c => c.detail?.trainingMod || c.care],
+      ['优先就医信号', c => c.detail?.redFlags || c.care]
+    ];
+    sel.innerHTML = `
+      <div class="between">
+        <strong>相似损伤横向对比 · ${items.length} / 3</strong>
+        <button class="text-link-btn" data-clear>清空对比</button>
+      </div>
+      <div class="table-wrap">
+        <table class="compare-table">
+          <tr>
+            <th>项目</th>
+            ${items.map(c => `<td><a href="#condition/${c.id}">${c.name}</a><button class="compare-remove" data-unpin="${c.id}" aria-label="移除${c.name}">×</button></td>`).join('')}
+          </tr>
+          ${rows.map(([label, fn]) => `<tr><th>${label}</th>${items.map(c => `<td>${fn(c)}</td>`).join('')}</tr>`).join('')}
+        </table>
+      </div>
+    `;
+  }
+  sel.hidden = false;
 }
-function tile(id){
- const g=id.startsWith('guide-'),[name,cue,duration]=g?guides[id.slice(6)]:movies[id]
- return `<a class="tile ${g?'film':''}" href="#watch/${id}"><div><img src="/media/${id}.jpg" loading="lazy" alt=""><i>▶</i><small>${g?'21 秒':duration}</small></div><b>${name}</b><small>${cue}</small></a>`
+
+function openBatchCompare(ids, areaKey = '') {
+  compare = ids.filter(id => byId(id)).slice(0, 3);
+  location.hash = areaKey ? 'library/' + areaKey : 'library';
 }
-function movieList(k){return k?(areaMovies[k]||regions[k].slice(3)):Object.keys(movies)}
-function videos(k){
- const shown=movieList(k),external=hospital.map(([name,code,keys],i)=>!k||keys.split(' ').includes(k)?`<a href="https://www.youtube.com/watch?v=${code}" target="_blank" rel="noopener noreferrer"><small>${i<6?'牛津大学医院':'巴斯皇家联合医院'}</small><b>${name} ↗</b></a>`:'').join('')
- const guide=k?(guides[k]?[k]:[]):Object.keys(guides)
- bucket.innerHTML=`<div class="eyebrow">6 段位置讲解　/　17 段动作　/　12 个医院视频链接</div>
- <div class="between"><h1>${k?regions[k][0]:''}视频库</h1><select id="area" aria-label="按部位看视频">${areaOptions()}</select></div>
- <p>先看演示。急性肿痛、卡住、发麻或受伤后无力，请停练并就医。<button data-act="help">就医提示 ↗</button></p>
- ${guide.length?'<h2>痛在哪里</h2><div class="tiles">'+guide.map(x=>tile('guide-'+x)).join('')+'</div>':''}
- ${shown.length?'<h2>动作示范</h2><p>这里按部位收录动作，不代表你现在能练。</p><div class="tiles">'+shown.map(tile).join('')+'</div>':'<div class="box alert">'+regions[k][2]+'</div>'}
- ${external?'<h2>医院真人示范</h2><p>在 YouTube 打开，部分网络可能无法播放。请按康复师建议选择。</p><div class="hosp">'+external+'</div>':''}
- <div class="links"><a href="#videos">全部视频</a><a href="#library/'+k+'">查常见损伤 →</a></div>`
- $('area').value=k
- $('area').onchange=()=>location.hash='videos/'+$('area').value
+
+function library(k) {
+  bucket.innerHTML = `
+    <div class="page-head">
+      <div>
+        <span class="kicker">运动医学知识库 · ${conditions.length} 条</span>
+        <h1>运动损伤与常见问题库</h1>
+        <p>按训练动作、疼痛部位或医学名称检索。每条均提供解剖机制、鉴别对比、训练调整与渐进康复路径，也可勾选 2–3 项并排对比。</p>
+      </div>
+    </div>
+    <div class="inline-notice">
+      <span>提示：检索结果仅按部位与动作归类，不代表个人患病概率。突发剧痛、关节交锁、无法承重或新发明显无力请优先就医。</span>
+      <button data-act="help">查看完整就医指征 ↗</button>
+    </div>
+    <div class="filters">
+      <input type="search" id="search" aria-label="搜索训练动作、疼痛部位或名称" placeholder="搜索动作、症状或术语（如：卧推、肩前、TFCC、腰突）" maxlength="80">
+      <select id="area" aria-label="按解剖部位筛选">${areaOptions()}</select>
+      <select id="level" aria-label="按处理优先级筛选">
+        <option value="">全部分级</option>
+        <option value="manage">常规负荷管理</option>
+        <option value="urgent">优先临床评估</option>
+      </select>
+    </div>
+    <div class="lift-strip" aria-label="常用训练动作快捷筛选">
+      ${training.map(l => '<button data-lift="' + l + '" aria-pressed="false">' + l + '</button>').join('')}
+    </div>
+    <div id="selection" hidden></div>
+    <div class="result-bar">
+      <span id="resultCount" aria-live="polite"></span>
+      <div style="display:flex;align-items:center;gap:12px">
+        <span id="inRegion"></span>
+        <button data-reset>清空筛选</button>
+      </div>
+    </div>
+    <div id="cards"></div>
+  `;
+  $('area').value = k;
+  $('area').onchange = results;
+  $('level').onchange = results;
+  $('search').oninput = results;
+  results();
+  comparison();
 }
-function watch(id){
- const g=id.startsWith('guide-'),k=g?id.slice(6):Object.keys(regions).find(k=>movieList(k).includes(id))
- const [name,cue,chapters]=g?guides[k]:movies[id],parts=g?chapters.split(' ').map(byId):[]
- bucket.innerHTML=`<a href="#videos/${k}">‹ ${regions[k][0]}视频</a>　<a href="#videos">全部视频</a>
- <div class="cinema ${g?'diagram':''}"><video preload="metadata" aria-label="${name}" controls playsinline poster="/media/${id}.jpg"></video>
- <div><span class="eyebrow">${g?'疼痛位置示意　/　21 秒':'动作示范　/　'+chapters}</span><h1>${name}</h1><p>${cue}</p>
- ${g?parts.map((c,i)=>'<button data-time="'+(i*7)+'"><span>0:'+['00','07','14'][i]+'</span>'+c.name+'</button>').join(''):'<p>'+(/^m/.test(id)?'高音开始，低音回位。':'无声动画，按画面看方向。')+'</p>'}
- <div class="notice">${g?'只看位置即可，不用做动作试痛。':'只看示范也可以。急性肿痛、深处卡痛、麻木或无力时先停练就医。'} <button data-act="help">就医提示 ↗</button></div>
- <div class="links"><a href="/media/${id}.mp4">直接打开 MP4 ↗</a><a href="#library/${k}">查看相关损伤</a></div></div></div>
- ${g?'<div id="cards">'+parts.map(card).join('')+'</div>':'<h2>同部位示范</h2><div class="tiles">'+movieList(k).filter(x=>x!==id).map(tile).join('')+'</div>'}`
- const v=bucket.querySelector('video')
- // Small local files can be buffered once, even when the CDN ignores byte ranges.
- const url='/media/'+id+'.mp4'
- const controller=new AbortController()
- pendingMedia=controller
- fetch(url,{signal:controller.signal}).then(response=>{
-  if(!response.ok)throw Error('Video unavailable')
-  return response.blob()
- }).then(blob=>{
-  if(controller.signal.aborted)return
-  mediaURL=URL.createObjectURL(blob)
-  v.src=mediaURL
- }).catch(()=>{if(!controller.signal.aborted)v.src=url})
- v.onloadedmetadata=()=>{
-  if(v.dataset.seek){v.currentTime=Number(v.dataset.seek);delete v.dataset.seek;v.play().catch(()=>{})}
- }
- v.ontimeupdate=()=>bucket.querySelectorAll('[data-time]').forEach(b=>b.setAttribute('aria-pressed',Math.floor(v.currentTime/7)===+b.dataset.time/7))
- v.onplay=()=>v.removeAttribute('poster')
+
+function conditionDetail(id) {
+  const c = byId(id);
+  if (!c) {
+    library('');
+    return;
+  }
+  const d = c.detail || {};
+  const primaryArea = c.areas.find(a => regions[a]) || '';
+  const areaNames = c.areas.map(a => regions[a]?.[0] || '全身').join(' · ');
+  const guideKey = Object.keys(guides).find(key => guides[key][2].split(' ').includes(c.id));
+  const pinned = compare.includes(c.id);
+  const diffItems = (d.differentials || []).map(x => ({ ...x, item: byId(x.id) })).filter(x => x.item);
+
+  const toc = [
+    ['sec-overview', '概述与解剖'],
+    ['sec-symptoms', '表现与诱发动作'],
+    diffItems.length ? ['sec-diff', '相似问题鉴别'] : null,
+    d.selfCheck ? ['sec-self', '安全自我观察'] : null,
+    (d.trainingMod || d.alternatives?.length) ? ['sec-train', '训练调整与替代'] : null,
+    (d.rehab?.length || d.returnToTrain) ? ['sec-rehab', '康复进阶与恢复'] : null,
+    ['sec-redflags', '就医提示与文献']
+  ].filter(Boolean);
+
+  bucket.innerHTML = `
+    <div class="breadcrumbs">
+      <a href="#library">运动损伤库</a>
+      <span>/</span>
+      ${primaryArea ? `<a href="#library/${primaryArea}">${regions[primaryArea][0]}</a><span>/</span>` : ''}
+      <span style="color:var(--fg-2)">${c.name}</span>
+    </div>
+
+    <div class="detail-layout">
+      <article class="detail-main">
+        <div class="detail-hero">
+          <div class="between" style="flex-wrap:wrap">
+            ${riskBadge(c)}
+            <button class="pin-btn" data-pin="${c.id}" aria-pressed="${pinned}">${pinned ? '✓ 已加入横向对比' : '＋ 加入横向对比'}</button>
+          </div>
+          <h1>${c.name}</h1>
+          ${c.en ? `<div class="en-name">${c.en}</div>` : ''}
+          ${c.also ? `<div class="also-names">常见别名：${c.also.split(' ').join(' · ')}</div>` : ''}
+        </div>
+
+        ${c.alert ? `
+          <div class="callout callout-danger">
+            <strong>优先临床评估 · 知识浏览与训练建议分离</strong>
+            <p>${c.care}</p>
+            <p>以下内容仅供理解解剖机制、鉴别线索及面诊沟通使用，在完成专业评估前不建议自行跟练。</p>
+          </div>
+        ` : ''}
+
+        <section class="detail-section" id="sec-overview">
+          <h2>这是什么？</h2>
+          <p>${d.what || c.clues}</p>
+          ${d.anatomy ? `<h2 style="margin-top:20px">涉及哪些解剖结构？</h2><p>${d.anatomy}</p>` : ''}
+          ${d.whyGym ? `<h2 style="margin-top:20px">为什么健身过程中容易出现？</h2><p>${d.whyGym}</p>` : ''}
+        </section>
+
+        <section class="detail-section" id="sec-symptoms">
+          <h2>常见疼痛位置与表现</h2>
+          <p>${d.symptoms || c.clues}</p>
+          ${d.triggers ? `<h2 style="margin-top:20px">易诱发的训练动作与阶段</h2><p>${d.triggers}</p>` : ''}
+          <div class="lifts" style="margin-top:12px">${c.lifts.split(' ').map(l => '<span>' + l + '</span>').join('')}</div>
+        </section>
+
+        ${diffItems.length ? `
+          <section class="detail-section" id="sec-diff">
+            <div class="between" style="flex-wrap:wrap;margin-bottom:8px">
+              <h2>容易与哪些问题混淆？</h2>
+              <button class="text-link-btn" data-compare-batch="${[c.id, ...diffItems.slice(0, 2).map(x => x.id)].join(',')}" data-compare-area="${primaryArea}">一键并排对比 ↗</button>
+            </div>
+            <div class="diff-grid">
+              ${diffItems.map(x => `
+                <div class="diff-card">
+                  <div class="diff-card-head">
+                    <a href="#condition/${x.item.id}">${x.item.name}</a>
+                    <a href="#condition/${x.item.id}" style="font-size:12px">详情 →</a>
+                  </div>
+                  <p>${x.note}</p>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        ` : ''}
+
+        ${d.selfCheck ? `
+          <section class="detail-section" id="sec-self">
+            <h2>安全的自我观察线索</h2>
+            <p>${d.selfCheck}</p>
+            <p style="font-size:13px;color:var(--subtle);margin-top:8px">说明：以上仅作日常观察与就诊沟通参考，不推荐高风险诱发性自测，也不能替代临床查体与影像学诊断。</p>
+          </section>
+        ` : ''}
+
+        ${(d.trainingMod || d.alternatives?.length) ? `
+          <section class="detail-section" id="sec-train">
+            <h2>训练期调整思路</h2>
+            ${d.trainingMod ? `<p>${d.trainingMod}</p>` : ''}
+            ${d.alternatives?.length ? `
+              <h2 style="margin-top:20px">可考虑的替代动作与过渡方式</h2>
+              <ul class="bullet-list">${d.alternatives.map(a => '<li>' + a + '</li>').join('')}</ul>
+            ` : ''}
+          </section>
+        ` : ''}
+
+        ${(d.rehab?.length || d.returnToTrain) ? `
+          <section class="detail-section" id="sec-rehab">
+            <h2>康复进阶路径</h2>
+            ${d.rehab?.length ? `
+              <div class="stage-list">
+                ${d.rehab.map(st => `
+                  <div class="stage-card">
+                    <strong>${st.stage}</strong>
+                    <p>${st.focus}</p>
+                    ${st.criteria ? `<div class="stage-criteria">进阶参考条件：${st.criteria}</div>` : ''}
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+            ${d.returnToTrain ? `<h2 style="margin-top:20px">何时可以逐步恢复正常训练？</h2><p>${d.returnToTrain}</p>` : ''}
+          </section>
+        ` : ''}
+
+        <section class="detail-section" id="sec-redflags">
+          <h2>哪些表现需要及时就医？</h2>
+          <div class="callout callout-danger" style="margin-top:10px">
+            <strong>就医警示信号</strong>
+            <p>${d.redFlags || c.care}</p>
+          </div>
+          <h2 style="margin-top:22px">参考资料与临床指南</h2>
+          <div class="ref-list">
+            ${(c.refs || [{ label: sourceName(c.url) + ' 英文原文', url: c.url }]).map(r => `
+              <a href="${r.url}" target="_blank" rel="noopener noreferrer">
+                <span>${r.label}</span>
+                <span>↗</span>
+              </a>
+            `).join('')}
+          </div>
+        </section>
+      </article>
+
+      <aside class="detail-aside">
+        <div class="aside-card">
+          <h3>信息速览</h3>
+          <div class="aside-kv"><small>所属解剖区域</small>${areaNames}</div>
+          <div class="aside-kv"><small>典型疼痛位置</small>${c.spot}</div>
+          ${c.phases?.length ? `<div class="aside-kv"><small>高发时机</small>${c.phases.join('、')}</div>` : ''}
+          ${primaryArea ? `<a class="btn-secondary" href="#map" data-jump-area="${primaryArea}" style="margin-top:14px">在 3D 身体地图定位 ↗</a>` : ''}
+        </div>
+
+        <div class="aside-card">
+          <h3>本页目录</h3>
+          <div class="toc-list">
+            ${toc.map(([secId, label]) => `<button data-scroll="${secId}">${label}</button>`).join('')}
+          </div>
+        </div>
+
+        ${guideKey ? `
+          <div class="aside-card">
+            <h3>配套位置讲解</h3>
+            <a class="guide-preview" style="margin-top:0" href="#watch/guide-${guideKey}">
+              <img src="/media/guide-${guideKey}.jpg" alt="">
+              <div>
+                <small>21 秒解剖示意</small>
+                <strong>${guides[guideKey][0]}</strong>
+              </div>
+              <i class="play-icon">▶</i>
+            </a>
+          </div>
+        ` : ''}
+
+        ${(!c.alert && c.videoIds?.length) ? `
+          <div class="aside-card">
+            <h3>温和基础示范</h3>
+            <p style="font-size:12.5px;color:var(--subtle);margin-bottom:8px">仅适合症状平稳、无急症红旗时参考动作方向。</p>
+            ${c.videoIds.slice(0, 2).map(vid => `
+              <a class="video-row" style="margin-top:8px" href="#watch/${vid}">
+                <img src="/media/${vid}.jpg" alt="">
+                <div>
+                  <small>${movies[vid][2]}</small>
+                  <strong>${movies[vid][0]}</strong>
+                </div>
+                <i class="play-icon">▶</i>
+              </a>
+            `).join('')}
+            ${['fai', 'psoas', 'hlab', 'gtp'].includes(c.id) ? '<a class="btn-secondary" href="/hip" style="margin-top:12px">进入髋部自测与跟练 ↗</a>' : ''}
+          </div>
+        ` : ''}
+      </aside>
+    </div>
+  `;
 }
-function route(){
- const [page,key='']=location.hash.slice(1).split('/')
- const k=Object.hasOwn(regions,key)?key:''
- const video=page==='watch'&&(Object.hasOwn(movies,key)||(key.startsWith('guide-')&&Object.hasOwn(guides,key.slice(6))))
- const tab=video?'videos':['videos','library'].includes(page)?page:'map'
- if(!$('map').hidden&&tab!=='map')lastY=scrollY
- if(dlg.open)dlg.close()
- pendingMedia?.abort()
- bucket.querySelector('video')?.pause()
- if(mediaURL){URL.revokeObjectURL(mediaURL);mediaURL=''}
- bucket.replaceChildren()
- bucket.hidden=tab==='map';$('map').hidden=tab!=='map'
- document.querySelectorAll('nav a').forEach(a=>a.setAttribute('aria-current',a.hash==='#'+tab?'page':'false'))
- if(video)watch(key)
- else if(tab==='library')library(k)
- else if(tab==='videos')videos(k)
- else render()
- window.scrollTo(0,tab==='map'?lastY:0)
+
+function tile(id) {
+  const g = id.startsWith('guide-');
+  const [name, cue, duration] = g ? guides[id.slice(6)] : movies[id];
+  return `
+    <a class="tile ${g ? 'film' : ''}" href="#watch/${id}">
+      <div class="tile-thumb">
+        <img src="/media/${id}.jpg" loading="lazy" alt="">
+      </div>
+      <div class="tile-body">
+        <div class="tile-kicker">
+          <span>${g ? '▶ 位置讲解' : '▶ 动作示范'}</span>
+          <span>${g ? '21 秒' : duration}</span>
+        </div>
+        <strong>${name}</strong>
+        <small>${cue}</small>
+      </div>
+    </a>
+  `;
 }
-bucket.addEventListener('click',e=>{
- const b=e.target.closest('button')
- if(!b)return
- const d=b.dataset
- if(d.time!==undefined){let v=bucket.querySelector('video');if(!v.readyState){v.dataset.seek=d.time;return}v.currentTime=+d.time;v.play().catch(()=>{})}
- if(d.lift){$('search').value=$('search').value===d.lift?'':d.lift;results()}
- if(d.reset!==undefined){$('search').value='';$('area').value='';results()}
- if(d.clear!==undefined||d.pin){
-  if(d.clear!==undefined)compare=[]
-  else if(compare.includes(d.pin))compare=compare.filter(id=>id!==d.pin)
-  else if(compare.length<3)compare.push(d.pin)
-  else {modal('最多对比三项','<p>在对比表中移除一项后，就可以添加新的条目。</p>');return}
-  if(!$('selection')){location.hash='library/'+byId(d.pin).areas[0];return}
-  comparison();results()
-  if(compare.length)$('selection').scrollIntoView({block:'nearest'})
- }
-})
-window.addEventListener('hashchange',route)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)bucket.querySelector('video')?.pause()})
-route()
+
+function movieList(k) {
+  return k ? (areaMovies[k] || regions[k].slice(3)) : Object.keys(movies);
+}
+
+function videos(k) {
+  const shown = movieList(k);
+  const external = hospital.map(([name, code, keys, org]) =>
+    !k || keys.split(' ').includes(k)
+      ? `<a href="https://www.youtube.com/watch?v=${code}" target="_blank" rel="noopener noreferrer"><small>${org}</small><strong>${name} ↗</strong></a>`
+      : ''
+  ).join('');
+  const guideKeys = k ? (guides[k] ? [k] : []) : Object.keys(guides);
+
+  bucket.innerHTML = `
+    <div class="page-head">
+      <div>
+        <span class="kicker">6 段位置讲解 · 17 段动作示范 · 12 条医院真人参考</span>
+        <h1>${k ? regions[k][0] + '视频库' : '视频与解剖讲解库'}</h1>
+        <p>浏览前可先明确知识学习与实际跟练的边界：如处于急性肿痛、关节交锁、发麻或明显无力阶段，请仅观看示意，暂缓跟练。</p>
+      </div>
+      <select id="area" aria-label="按解剖部位筛选视频">${areaOptions()}</select>
+    </div>
+
+    ${guideKeys.length ? `
+      <h2 class="section-heading">疼痛位置讲解</h2>
+      <p class="section-sub">每段 21 秒，按章节对照同一关节最易混淆的三个位置线索。</p>
+      <div class="tiles">${guideKeys.map(x => tile('guide-' + x)).join('')}</div>
+    ` : ''}
+
+    ${shown.length ? `
+      <h2 class="section-heading">基础动作示范</h2>
+      <p class="section-sub">按解剖部位整理的基础活动与控制示范，练习幅度应以自身无痛舒适为界。</p>
+      <div class="tiles">${shown.map(tile).join('')}</div>
+    ` : `<div class="callout callout-danger"><strong>该区域不安排自助跟练示范</strong><p>${regions[k][2]}</p></div>`}
+
+    ${external ? `
+      <h2 class="section-heading">医疗机构真人示范（外部链接）</h2>
+      <p class="section-sub">来自牛津大学医院（OUH NHS）与巴斯皇家联合医院（RUH NHS）的公开康复示范，将在 YouTube 打开。</p>
+      <div class="hosp">${external}</div>
+    ` : ''}
+
+    <div class="panel-related-links" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">
+      <a href="#videos">查看全部部位视频</a>
+      <a href="#library/${k}">前往${k ? regions[k][0] : ''}运动损伤库 →</a>
+    </div>
+  `;
+  $('area').value = k;
+  $('area').onchange = () => { location.hash = $('area').value ? 'videos/' + $('area').value : 'videos'; };
+}
+
+function watch(id) {
+  const g = id.startsWith('guide-');
+  const k = g ? id.slice(6) : Object.keys(regions).find(key => movieList(key).includes(id));
+  const data = g ? guides[k] : movies[id];
+  const [name, cue, third, fourth] = data;
+  const parts = g ? third.split(' ').map(byId).filter(Boolean) : [];
+  const chapters = g ? fourth : [];
+
+  bucket.innerHTML = `
+    <div class="breadcrumbs">
+      <a href="#videos">视频库</a>
+      <span>/</span>
+      <a href="#videos/${k}">${regions[k][0]}视频</a>
+      <span>/</span>
+      <span style="color:var(--fg-2)">${name}</span>
+    </div>
+
+    <div class="cinema ${g ? 'diagram' : ''}">
+      <div class="player-shell">
+        <video preload="metadata" aria-label="${name}" controls playsinline poster="/media/${id}.jpg"></video>
+        <div class="caption-strip" id="captionStrip">
+          ${g
+            ? `<strong>0:00 · ${chapters[0].title}</strong><span>${chapters[0].note}</span>`
+            : `<strong>动作要点</strong><span>${fourth || cue}</span>`}
+        </div>
+      </div>
+
+      <div>
+        <span class="kicker">${g ? '疼痛位置示意 · 21 秒' : '动作示范 · ' + third}</span>
+        <h1 style="font-size:24px;margin-top:6px;line-height:1.3">${name}</h1>
+        <p style="font-size:14px;margin-top:6px;color:var(--muted)">${cue}</p>
+
+        ${g ? `
+          <div class="section-label" style="margin-top:18px"><span>按章节跳转</span><small>点击切换对应位置</small></div>
+          ${parts.map((c, i) => `
+            <button class="chapter-btn" data-time="${i * 7}" aria-pressed="${i === 0}">
+              <span>0:${['00', '07', '14'][i]}</span>
+              <div>
+                <div style="font-weight:600;color:var(--fg)">${c.name}</div>
+                <div style="font-size:12px;color:var(--muted)">${c.spot}</div>
+              </div>
+            </button>
+          `).join('')}
+        ` : `
+          <div class="info-block" style="margin-top:16px">
+            <span class="kicker">执行说明</span>
+            <p>${fourth || cue}</p>
+            <p style="font-size:13px;color:var(--muted);margin-top:6px">${/^m/.test(id) ? '音频节拍：高音提示开始，低音提示平稳回位。' : '本片为无声动画，按画面节奏在舒适范围内活动。'}</p>
+          </div>
+        `}
+
+        <div class="callout ${g ? 'callout-calm' : ''}" style="margin-top:16px">
+          <strong>${g ? '仅需回忆痛点位置' : '安全提示'}</strong>
+          <p>${g ? '无需在观看时刻意做诱发疼痛的动作验证位置；具体鉴别请结合下方完整损伤指南与专业查体。' : '如当前处于急性肿痛、关节交锁、神经麻刺或明显无力状态，请先仅浏览示范，暂缓实际跟练。'}</p>
+        </div>
+
+        <div class="panel-related-links">
+          <a href="/media/${id}.mp4" target="_blank" rel="noopener noreferrer">直接打开 MP4 ↗</a>
+          <a href="#library/${k}">查看${regions[k][0]}相关损伤 →</a>
+        </div>
+      </div>
+    </div>
+
+    ${g ? `
+      <h2 class="section-heading">本片涉及的三类常见问题</h2>
+      <p class="section-sub">点击任一条目可进入完整运动医学指南，或勾选加入横向对比。</p>
+      <div id="cards">${parts.map(card).join('')}</div>
+    ` : `
+      <h2 class="section-heading">同部位其他基础示范</h2>
+      <div class="tiles">${movieList(k).filter(x => x !== id).map(tile).join('')}</div>
+    `}
+  `;
+
+  const v = bucket.querySelector('video');
+  if (!v) return;
+  const url = '/media/' + id + '.mp4';
+  const controller = new AbortController();
+  pendingMedia = controller;
+  fetch(url, { signal: controller.signal })
+    .then(response => {
+      if (!response.ok) throw Error('Video unavailable');
+      return response.blob();
+    })
+    .then(blob => {
+      if (controller.signal.aborted) return;
+      mediaURL = URL.createObjectURL(blob);
+      v.src = mediaURL;
+    })
+    .catch(() => { if (!controller.signal.aborted) v.src = url; });
+
+  v.onloadedmetadata = () => {
+    if (v.dataset.seek) {
+      v.currentTime = Number(v.dataset.seek);
+      delete v.dataset.seek;
+      v.play().catch(() => {});
+    }
+  };
+  v.ontimeupdate = () => {
+    if (!g) return;
+    const idx = Math.min(2, Math.floor(v.currentTime / 7));
+    bucket.querySelectorAll('[data-time]').forEach(b => b.setAttribute('aria-pressed', String(idx === +b.dataset.time / 7)));
+    const strip = $('captionStrip');
+    if (strip && chapters[idx]) {
+      strip.innerHTML = `<strong>0:${['00', '07', '14'][idx]} · ${chapters[idx].title}</strong><span>${chapters[idx].note}</span>`;
+    }
+  };
+  v.onplay = () => v.removeAttribute('poster');
+}
+
+function route() {
+  const [page, key = ''] = location.hash.slice(1).split('/');
+  const k = Object.hasOwn(regions, key) ? key : '';
+  const isCondition = page === 'condition' && !!byId(key);
+  const isVideo = page === 'watch' && (Object.hasOwn(movies, key) || (key.startsWith('guide-') && Object.hasOwn(guides, key.slice(6))));
+  const tab = isVideo ? 'videos' : (isCondition || page === 'library') ? 'library' : page === 'videos' ? 'videos' : 'map';
+
+  if (!$('map').hidden && tab !== 'map') lastY = scrollY;
+  if (dlg && dlg.open) dlg.close();
+  pendingMedia?.abort();
+  bucket.querySelector('video')?.pause();
+  if (mediaURL) { URL.revokeObjectURL(mediaURL); mediaURL = ''; }
+
+  bucket.replaceChildren();
+  bucket.hidden = tab === 'map';
+  $('map').hidden = tab !== 'map';
+  document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.hash === '#' + tab ? 'page' : 'false'));
+
+  if (isCondition) conditionDetail(key);
+  else if (isVideo) watch(key);
+  else if (tab === 'library') library(k);
+  else if (tab === 'videos') videos(k);
+  else render();
+
+  if (typeof window.scrollTo === 'function') window.scrollTo(0, tab === 'map' ? lastY : 0);
+}
+
+if (bucket && bucket.addEventListener) {
+  bucket.addEventListener('click', e => {
+    const a = e.target.closest('a[data-jump-area]');
+    if (a) {
+      const targetArea = a.dataset.jumpArea;
+      if (targetArea && regions[targetArea]) {
+        choose(targetArea);
+      }
+      return;
+    }
+
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+
+    if (d.scroll) {
+      const el = $(d.scroll);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (d.time !== undefined) {
+      const v = bucket.querySelector('video');
+      if (!v) return;
+      if (!v.readyState) { v.dataset.seek = d.time; return; }
+      v.currentTime = +d.time;
+      v.play().catch(() => {});
+      return;
+    }
+    if (d.lift) {
+      $('search').value = $('search').value === d.lift ? '' : d.lift;
+      results();
+      return;
+    }
+    if (d.reset !== undefined) {
+      if ($('search')) $('search').value = '';
+      if ($('area')) $('area').value = '';
+      if ($('level')) $('level').value = '';
+      results();
+      return;
+    }
+    if (d.compareBatch) {
+      openBatchCompare(d.compareBatch.split(',').filter(Boolean), d.compareArea || '');
+      return;
+    }
+    if (d.clear !== undefined || d.pin || d.unpin) {
+      const targetId = d.pin || d.unpin;
+      if (d.clear !== undefined) compare = [];
+      else if (d.unpin || compare.includes(targetId)) compare = compare.filter(id => id !== targetId);
+      else if (compare.length < 3) compare.push(targetId);
+      else {
+        modal('最多同时对比 3 项', '<p>对比表已满 3 项。请先移除其中一项，再添加新的条目。</p>');
+        return;
+      }
+      if (!$('selection')) {
+        location.hash = 'library/' + (byId(targetId)?.areas[0] || '');
+        return;
+      }
+      comparison();
+      results();
+      if (compare.length && $('selection').scrollIntoView) $('selection').scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('hashchange', route);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) bucket.querySelector('video')?.pause();
+  });
+  route();
+}
