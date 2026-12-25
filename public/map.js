@@ -1,161 +1,339 @@
-// 3D 身体地图交互、四维上下文定位与安全分流逻辑
-// 依赖 data/regions.js、data/media.js、conditions.js、body.js
-
+// The renderer, controls and landmarks all use the same orthographic camera.
 const $ = s => document.getElementById(s);
-const canvas = $('person');
-const view = atlas(canvas);
-const panel = $('content');
-const dlg = $('modal');
-
-let yaw = 0;
-let bones = false;
-let part = '';
-let side = 0;
-let kind = -1;
-let subArea = '';
-let liftFilter = '';
-let phaseFilter = '';
-let frame = 0;
-let drag = null;
-
+let canvas = $('person');
+function createModel() {
+  try { return atlas(canvas); }
+  catch (error) {
+    // A rejected shader leaves the original canvas locked to WebGL.
+    console.warn('Using software atlas', error);
+    const replacement = canvas.cloneNode(false);
+    canvas.replaceWith(replacement);
+    canvas = replacement;
+    return atlas(canvas, true);
+  }
+}
+const view = createModel();
+const panel = $('content'), dlg = $('modal'), vp = $('viewport');
+const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
 const rear = ['back', 'low', 'glute', 'ham', 'calf'];
 const center = ['head', 'neck', 'chest', 'abdomen', 'back', 'low'];
-
-const labels = {
-  front: [
-    ['neck', -0.19, 0.144, 0],
-    ['shoulder', 0.193, 0.19, 211],
-    ['elbow', -0.205, 0.335, 292],
-    ['wrist', 0.22, 0.452, 370],
-    ['hip', -0.21, 0.468, 111],
-    ['knee', 0.21, 0.693, 124],
-    ['ankle', -0.2, 0.916, 161]
-  ],
-  back: [
-    ['neck', -0.2, 0.144, 0],
-    ['back', 0.21, 0.211, 94],
-    ['low', -0.213, 0.337, 70],
-    ['glute', 0.217, 0.458, 100],
-    ['ham', -0.2, 0.592, 119],
-    ['calf', 0.21, 0.79, 146],
-    ['foot', -0.23, 0.951, 167]
-  ]
+const locations = {
+  head:[0,112], neck:[0,241], shoulder:[213,361], chest:[0,406], arm:[259,505], elbow:[295,621],
+  forearm:[332,724], wrist:[370,839], hand:[392,926], back:[0,404], low:[0,631], abdomen:[0,606],
+  hip:[108,845], glute:[100,863], quad:[111,1047], ham:[115,1075], knee:[122,1293],
+  shin:[148,1478], calf:[142,1454], ankle:[163,1720], foot:[179,1797]
 };
+let part = '', side = 0, kind = -1, subArea = '', liftFilter = '', phaseFilter = '';
+let layer = 'muscle', bones = false, line = null, station = -1, tourTimer = 0;
+let yaw = 0, zoom = 1, panX = 0, panY = 922, drag = null, frame = 0;
+let viewportWidth = 0, viewportHeight = 0, markerState = '', cachedAngle = '';
+const clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
+const arc = n => Math.atan2(Math.sin(n),Math.cos(n));
+const px = n => n.toFixed(1) + 'px';
+const directions = [...document.querySelectorAll('[data-yaw]')];
 
-function markers() {
-  const tagsEl = $('tags');
-  const vpEl = $('viewport');
-  if (!tagsEl || !vpEl || !canvas.getBoundingClientRect) return;
-  const rect = canvas.getBoundingClientRect();
-  const box = vpEl.getBoundingClientRect();
-  const w = box.width;
-  const h = box.height;
-  const back = Math.cos(yaw) < 0;
-  const front = Math.abs(Math.sin(yaw)) < 0.13;
-  tagsEl.replaceChildren();
-  if (!front || !w || !h) return;
-
-  const pins = labels[back ? 'back' : 'front'];
-  for (const [key, offset, top, x] of pins) {
-    const d = Math.sign(offset);
-    const X = w / 2 + d * x * rect.width / 1028;
-    const Y = top * h;
-    const e = document.createElement('button');
-    e.className = 'tag' + (key === part ? ' picked' : '');
-    e.textContent = regions[key][0];
-    e.dataset.tag = key;
-    e.onclick = () => choose(key, 0, false);
-    tagsEl.append(e);
-
-    const edge = Math.min(w / 2 - e.offsetWidth - 4, Math.max(h * 0.225, w * 0.305));
-    const left = w / 2 + (d < 0 ? -edge - e.offsetWidth : edge);
-    const line = document.createElement('i');
-    const dot = document.createElement('i');
-    line.className = 'guide';
-    dot.className = 'dot';
-    e.style.cssText = 'left:' + left + 'px;top:' + (Y - e.offsetHeight / 2) + 'px';
-    const end = left + (d < 0 ? e.offsetWidth : 0);
-    line.style.cssText = 'left:' + Math.min(end, X) + 'px;top:' + Y + 'px;width:' + Math.abs(X - end) + 'px';
-    dot.style.cssText = 'left:' + (X - 3) + 'px;top:' + (Y - 3) + 'px';
-    tagsEl.prepend(line, dot);
+function fitCanvas() {
+  if (!vp.clientWidth || !vp.clientHeight) return;
+  viewportWidth = vp.clientWidth;
+  viewportHeight = vp.clientHeight;
+  const ratio = Math.min(view.accelerated ? 2.25 : 1.25, window.devicePixelRatio || 1, 1750/viewportHeight);
+  const w = Math.round(viewportWidth*ratio), h = Math.round(viewportHeight*ratio);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
   }
-}
-
-function render() {
-  view.draw(yaw, part, side, bones);
-  markers();
-  const outer = $('outer');
-  const inner = $('inner');
-  if (outer) outer.setAttribute('aria-pressed', String(!bones));
-  if (inner) inner.setAttribute('aria-pressed', String(bones));
-  document.querySelectorAll('[data-yaw]').forEach(el => {
-    const a = +el.dataset.yaw;
-    el.setAttribute('aria-pressed', String(Math.abs(Math.cos(yaw) - Math.cos(a)) < 0.07));
-  });
-  const hint = $('hint');
-  if (hint) {
-    hint.textContent = bones
-      ? '骨骼位置示意 · 点击区域仍对应体表定位'
-      : '左右拖动旋转模型 · 点击体表或标签定位区域';
-  }
-}
-
-function rotate(a) {
-  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
-  frame = 0;
-  yaw = a;
+  markerState = '';
   render();
 }
-
-if ($('inner')) $('inner').onclick = () => { bones = true; render(); };
-if ($('outer')) $('outer').onclick = () => { bones = false; render(); };
-document.querySelectorAll('[data-yaw]').forEach(b => { b.onclick = () => rotate(+b.dataset.yaw); });
-
-const vp = $('viewport');
-if (vp && vp.addEventListener) {
-  vp.onpointerdown = e => {
-    if (e.target.closest('button')) return;
-    drag = [e.clientX, e.clientY, yaw];
+const pins = [
+  ['neck','shoulder','elbow','wrist','hip','knee','ankle'],
+  ['neck','back','low','glute','ham','calf','foot']
+];
+const abbreviations = { ham:'大腿后侧',calf:'小腿后侧',foot:'足部' };
+function markers() {
+  const tags = $('tags'), back = Math.cos(yaw)<0 ? 1 : 0;
+  const visible = !line && zoom<1.04 && Math.abs(Math.sin(yaw))<.16;
+  if(tags.hidden===visible) tags.hidden = !visible;
+  if (!visible || markerState === back+part+side) return;
+  markerState = back+part+side;
+  const h=viewportHeight,w=viewportWidth;
+  const column = Math.min(w/2-(w<420?68:84),h*.267);
+  const entries = pins[back];
+  // Pool the seven buttons. Only the two cardinal views need text/layout changes.
+  while(tags.children.length<entries.length){
+    const button = document.createElement('button');
+    button.className = 'tag';
+    button.onclick = () => choose(button.dataset.tag,+button.dataset.side,false);
+    tags.append(button);
+  }
+  entries.forEach((key,i)=>{
+    const e = tags.children[i], dir = i%2?1:-1;
+    const [x,y] = locations[key];
+    const d = x ? (back?-dir:dir) : 0;
+    e.className = 'tag '+(dir<0?'west':'east')+(part===key?' picked':'');
+    e.dataset.tag = key; e.dataset.side = key===part&&side?side:d;
+    e.textContent = abbreviations[key]||regions[key][0];
+    e.setAttribute('aria-label',(e.dataset.side<0?'右侧':e.dataset.side>0?'左侧':'')+regions[key][0]);
+    const shift = key===part && side && side!==d ? -1:1;
+    e.style.cssText = 'top:'+px(h*(.5+(y-922)/1900))+';left:'+px(w/2+dir*column)+';--bar:'+px(Math.max(3,column-shift*x*h/1900));
+  });
+}
+function render() {
+  if (!viewportWidth) return;
+  view.draw(yaw,line?'':part,side,!line&&bones,{
+    zoom,x:panX,y:panY,muscles:!!line||layer==='muscle',route:line?.code,color:line?.rgb
+  });
+  markers();
+  if (line) drawTrace();
+  const angle = Math.round(yaw/(Math.PI/2)), snap = Math.abs(yaw-angle*Math.PI/2)<.13?String((angle%4+4)%4):'-';
+  if (cachedAngle!==snap) {
+    directions.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===+snap)));
+    cachedAngle=snap;
+  }
+  const value=Number(zoom.toFixed(1))+'×';
+  if ($('resetView').textContent!==value) $('resetView').textContent=value;
+  if($('shrink').disabled!==(zoom<=1.001))$('shrink').disabled=zoom<=1.001;
+  if($('grow').disabled!==(zoom>=3.999))$('grow').disabled=zoom>=3.999;
+  const close = zoom>1.04;
+  vp.classList.toggle('closeup',close);
+  const hint = line ? (close?'左右拖动旋转，上下拖动调整位置':'点击高亮部位，或逐段查看线路') :
+    close?'左右拖动旋转，上下拖动调整位置，点倍率复位':'左右拖动旋转，点击模型或标签选择部位';
+  if ($('hint').textContent!==hint) $('hint').textContent=hint;
+}
+function cancelMove(){
+  if (frame) cancelAnimationFrame(frame);
+  frame=0;
+}
+function moveTo(angle,z=1,x=0,y=922,ms=480,coast=false){
+  cancelMove();
+  const start=yaw, delta=arc(angle-start), a=zoom, b=panX, c=panY;
+  const instant=reduceMotion.matches || typeof requestAnimationFrame!=='function';
+  let since;
+  function tick(now){
+    since ??= now;
+    const t=instant?1:Math.min(1,(now-since)/ms);
+    const k=coast?1-(1-t)**3:t*t*(3-2*t);
+    yaw=start+delta*k; zoom=a+(z-a)*k;
+    panX=b+(x-b)*k; panY=c+(y-c)*k;
+    render();
+    frame=t<1?requestAnimationFrame(tick):0;
+  }
+  if(instant)tick(0);
+  else frame=requestAnimationFrame(tick);
+}
+function projectPoint([x,y,z]){
+  const sc = viewportHeight*zoom/1900;
+  return [viewportWidth/2+(x*Math.cos(yaw)+z*Math.sin(yaw)-panX)*sc,viewportHeight/2+(y-panY)*sc];
+}
+function changeZoom(by){
+  pauseTour();
+  const z=clamp(zoom+by,1,4);
+  const pos=line && station>=0 ? line.path[line.stops[station][0]] : !line&&part ? locations[part] : null;
+  const x=pos?(line?pos[0]*Math.cos(yaw)+pos[2]*Math.sin(yaw):pos[0]*side*Math.cos(yaw)):panX;
+  moveTo(yaw,z,z===1?0:x,z===1?922:pos?pos[1]:panY,300);
+}
+function setLayer(value){
+  layer=value; bones=layer==='inner';
+  for(const id of ['inner','outer','muscle']) $(id).setAttribute('aria-pressed',String(id===layer));
+  const btn=panel.querySelector('[data-act="bone"]');
+  if(btn)btn.textContent=bones?'查看肌肉':'查看骨骼';
+  render();
+}
+function resetCamera(){
+  if(line)showStop(-1);
+  else moveTo(part&&rear.includes(part)?Math.PI:0);
+}
+function setupViewer(){
+  for (const id of ['inner','outer','muscle']) $(id).onclick=()=>setLayer(id);
+  directions.forEach(b=>b.onclick=()=>moveTo(+b.dataset.yaw));
+  $('resetView').onclick=resetCamera;
+  $('grow').onclick=()=>changeZoom(.75);
+  $('shrink').onclick=()=>changeZoom(-.75);
+  vp.onkeydown=e=>{
+    if (e.target!==vp) return;
+    if (e.key==='0'||e.key==='Home') resetCamera();
+    else if (['+','=','-'].includes(e.key)) changeZoom(e.key==='-'?-.75:.75);
+    else if (['ArrowLeft','ArrowRight'].includes(e.key)){
+      pauseTour(); moveTo(yaw+(e.key==='ArrowLeft'?-1:1)*Math.PI/6,zoom,0,panY,250);
+    } else if (zoom>1 && ['ArrowUp','ArrowDown'].includes(e.key)){
+      pauseTour(); moveTo(yaw,zoom,panX,clamp(panY+(e.key==='ArrowUp'?-150:150),100,1750),250);
+    } else return;
+    e.preventDefault();
+  };
+  vp.onpointerdown=e=>{
+    if (!e.isPrimary || e.button!==0 || e.target.closest('button')) return;
+    pauseTour(); cancelMove();
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,angle:yaw,top:panY,prev:e.clientX,time:e.timeStamp,speed:0,moved:false};
     vp.setPointerCapture(e.pointerId);
   };
-  vp.onpointermove = e => {
-    if (!drag) return;
-    const dx = e.clientX - drag[0];
-    if (Math.abs(dx) < 4) return;
-    yaw = drag[2] + dx * 0.014;
-    if (!frame) {
-      frame = requestAnimationFrame(() => { frame = 0; render(); });
+  vp.onpointermove=e=>{
+    if(!drag || e.pointerId!==drag.id)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+    drag.moved=true;
+    const rate=Math.PI*1.4/viewportWidth/Math.sqrt(zoom);
+    const velocity=(e.clientX-drag.prev)*rate/Math.max(8,e.timeStamp-drag.time);
+    drag.speed=.55*drag.speed+.45*velocity;drag.prev=e.clientX;drag.time=e.timeStamp;
+    yaw=drag.angle+dx*rate;
+    if(zoom>1.04){
+      if(line && station>=0){
+        const [x,,z]=line.path[line.stops[station][0]];
+        panX=x*Math.cos(yaw)+z*Math.sin(yaw);
+      }else if(!line && part)panX=locations[part][0]*side*Math.cos(yaw);
     }
+    if(zoom>1.04)panY=clamp(drag.top-dy*1900/viewportHeight/zoom,80,1770);
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});
   };
-  vp.onpointercancel = () => { drag = null; };
-  vp.onpointerup = e => {
-    if (!drag) return;
-    const tap = Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) < 7;
-    drag = null;
-    if (!tap) return;
-    const r = canvas.getBoundingClientRect();
-    const x = (e.clientX - r.left) * canvas.width / r.width;
-    const y = (e.clientY - r.top) * canvas.height / r.height;
-    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
-    let id = view.hit(x, y);
-    if (!id) {
-      for (let t = 4; t < 18 && !id; t += 4) {
-        for (const [a, b] of [[t, 0], [-t, 0], [0, t], [0, -t]]) {
-          id = view.hit(x + a, y + b);
-          if (id) break;
-        }
+  vp.onpointercancel=vp.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null;};
+  vp.onpointerup=e=>{
+    if(!drag || e.pointerId!==drag.id)return;
+    const d=drag;drag=null;
+    if(d.moved){
+      const speed=e.timeStamp-d.time<70?clamp(d.speed*92,-.88,.88):0;
+      const angle=yaw+speed, snap=Math.round(angle/(Math.PI/2))*Math.PI/2;
+      const target=Math.abs(snap-angle)<.105?snap:angle;
+      if(Math.abs(target-yaw)>.01&&!reduceMotion.matches && zoom<=1.04)moveTo(target,zoom,panX,panY,315,true);
+      return;
+    }
+    const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+    if(line){
+      const ranks=line.stops.map(([i],index)=>{
+        const [X,Y]=projectPoint(line.path[i]);
+        return {index,dist:Math.hypot(X-x,Y-y)};
+      }).sort((a,b)=>a.dist-b.dist);
+      if(ranks[0].dist<36)showStop(ranks[0].index);
+      else {
+        const key=view.hit(x*canvas.width/r.width,y*canvas.height/r.height).split(':')[0];
+        const n=line.stops.findIndex(stop=>stop[1]===key);
+        if(n>=0)showStop(n);
       }
+      return;
     }
-    if (id) {
-      const [key, d] = id.split(':');
-      choose(key, center.includes(key) ? 0 : +d, false);
+    for(const [dx,dy] of [[0,0],[-6,0],[6,0],[0,-6],[0,6]]){
+      const id=view.hit((x+dx)*canvas.width/r.width,(y+dy)*canvas.height/r.height);
+      if(!id)continue;
+      const [key,s]=id.split(':');
+      choose(key,center.includes(key)?0:+s,false);
+      return;
     }
   };
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(fitCanvas).observe(vp);
+  else window.addEventListener('resize',fitCanvas);
+  fitCanvas();
+}
+// A route is a guided view of the same mesh. The symptom panel keeps its own state.
+const linePanel = document.getElementById('linePanel');
+const trace = $('trace');
+let pathNodes = [];
+function drawTrace(){
+  const opacity=clamp((Math.cos(yaw-line.yaw)-.12)*2.5,0,1);
+  trace.style.opacity=opacity;
+  if(opacity<=0)return;
+  const points=line.path.map(projectPoint);
+  const curve=points.map(([x,y],i)=>{
+    if(!i)return 'M'+x+' '+y;
+    const a=points[i-1],p=points[i-2]||a,q=points[i+1]||points[i];
+    return 'C'+[a[0]+(x-p[0])/6,a[1]+(y-p[1])/6,x-(q[0]-a[0])/6,y-(q[1]-a[1])/6,x,y].join(' ');
+  }).join(' ');
+  trace.firstElementChild.setAttribute('d',curve);
+  pathNodes.forEach((dot,k)=>{
+    const [x,y]=points[line.stops[k][0]];
+    dot.setAttribute('cx',x);dot.setAttribute('cy',y);
+  });
+}
+function pauseTour(){
+  if(tourTimer)clearTimeout(tourTimer);
+  tourTimer=0;
+  if(line)$('tourPlay').textContent=station<0?'逐段浏览':'继续浏览';
+}
+function showStop(n,playing=false){
+  if(!line)return;
+  if(!playing)pauseTour();
+  station=n;
+  const current=line.stops[n];
+  const caption=$('modelCaption');
+  caption.hidden=!current;
+  $('tourPlay').textContent=playing?'暂停':n<0?'逐段浏览':n===line.stops.length-1?'重新浏览':'继续浏览';
+  $('overview').setAttribute('aria-pressed',String(!current));
+  pathNodes.forEach((dot,k)=>{
+    dot.setAttribute('r',n===k?7:4);
+    dot.classList.toggle('here',k===n);
+  });
+  linePanel.querySelectorAll('[data-stop]').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===n)));
+  const copy=$('lineCopy'),title=$('lineTitle'),links=$('lineLinks');
+  if(current){
+    const [i,key,name,info,a=line.yaw]=current,[x,y,z]=line.path[i];
+    title.textContent=name;
+    caption.textContent=(n+1)+' / '+line.stops.length+'　'+name;
+    copy.textContent=info;
+    links.innerHTML='<a href="#map" data-area="'+key+'">定位'+regions[key][0]+'疼痛 →</a>'+
+      (regions[key][3]?'<a href="#videos/'+key+'">查看示范视频 ↗</a>':'<a href="#library/'+key+'">查看相关损伤 ↗</a>');
+    moveTo(a,2.24,x*Math.cos(a)+z*Math.sin(a),clamp(y,294,1610),560);
+  }else{
+    title.textContent='全线走向';copy.textContent=line.description;
+    links.innerHTML='';
+    moveTo(line.yaw);
+  }
+  if(playing)tourTimer=setTimeout(()=>showStop(n===line.stops.length-1?-1:n+1,n<line.stops.length-1),4200);
+}
+function switchLine(id){
+  pauseTour();
+  const valid=Object.hasOwn(pathways,id)?id:'back';
+  line=pathways[valid];
+  line.rgb=line.color.slice(1).match(/../g).map(n=>parseInt(n,16));
+  $('lineSelect').value=valid;
+  $('map').style.setProperty('--path-color',line.color);
+  trace.innerHTML='<path/>'+line.stops.map(()=>'<circle/>').join('');
+  pathNodes=[...trace.querySelectorAll('circle')];
+  linePanel.innerHTML=`
+    <div class="line-grid">${Object.entries(pathways).map(([k,s])=>`
+      <a href="#lines/${k}" aria-current="${k===valid?'true':'false'}" style="--swatch:${s.color}">${s.name}</a>`).join('')}</div>
+    <h1 class="panel-title">${line.name}</h1>
+    <p class="cond-en">${line.en}</p>
+    <div class="line-stops">${line.stops.map(([,key,name],n)=>`
+      <button data-stop="${n}"><span>0${n+1}</span>${name}</button>`).join('')}</div>
+    <div class="anatomy-note"><strong id="lineTitle"></strong><p id="lineCopy"></p><div id="lineLinks"></div></div>
+    <details class="line-info"><summary>如何理解这张图？</summary>
+      <p>《解剖列车》用肌筋膜线路（myofascial meridians）描述不同区域的肌肉与筋膜在解剖上的联系。模型选取了六条线路的主要结构，亮色标出相关区域，细线标出一侧的浏览顺序。左右两侧大致对称，后功能线以一组对角线为例。</p>
+      <p>各段的解剖证据有差异。线路无法判断疼痛来自哪里，也不能据此决定应该拉伸或训练哪块肌肉。</p>
+      <a target="_blank" rel="noopener" href="https://www.anatomytrains.com/">Anatomy Trains ↗</a> ·
+      <a target="_blank" rel="noopener" href="https://pubmed.ncbi.nlm.nih.gov/26281953/">肌筋膜链解剖研究综述 ↗</a>
+    </details>`;
+  showStop(-1);
+}
+function atlasMode(id){
+  const enabled=!!id;
+  $('map').classList.toggle('lines-mode',enabled);
+  $('lineSelect').hidden=$('tourBar').hidden=trace.hidden=linePanel.hidden=!enabled;
+  panel.hidden=enabled;
+  if(enabled)switchLine(id);
+  else if(line){
+    pauseTour();line=null;station=-1;
+    $('modelCaption').hidden=true;trace.replaceChildren();pathNodes=[];
+    resetCamera();
+  }
+  fitCanvas();
+}
+function setupLines(){
+  $('lineSelect').innerHTML=Object.entries(pathways).map(([key,s])=>'<option value="'+key+'">'+s.name+'</option>').join('');
+  $('lineSelect').onchange=e=>{location.hash='lines/'+e.target.value;};
+  $('tourPlay').onclick=()=>tourTimer?pauseTour():showStop((station+1)%line.stops.length,true);
+  $('prevStop').onclick=()=>showStop(station<=0?line.stops.length-1:station-1);
+  $('nextStop').onclick=()=>showStop((station+1)%line.stops.length);
+  $('overview').onclick=()=>showStop(-1);
+  linePanel.onclick=e=>{
+    const step=e.target.closest('[data-stop]'),area=e.target.closest('[data-area]');
+    if(step){
+      showStop(+step.dataset.stop);
+      if(innerWidth<=780)window.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'});
+    }
+    if(area)choose(area.dataset.area);
+  };
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseTour();});
 }
 
 function scrollPanel() {
   if (typeof innerWidth !== 'undefined' && innerWidth <= 780 && $('panel') && $('panel').scrollIntoView) {
-    $('panel').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    $('panel').scrollIntoView({ block: 'start', behavior: reduceMotion.matches?'instant':'smooth' });
   }
 }
 
@@ -254,20 +432,25 @@ function home() {
   subArea = '';
   liftFilter = '';
   phaseFilter = '';
+  if (zoom!==1) resetCamera();
   render();
   panel.innerHTML = `
-    <span class="kicker">交互式运动解剖与症状梳理</span>
+    <span class="kicker">身体地图　/　21 个部位</span>
     <h1 class="panel-title">选择疼痛部位</h1>
-    <p class="panel-lead">在 3D 人体模型上点击不适区域，或从常见训练部位直接进入，结合具体动作与疼痛表现获取鉴别线索与恢复思路。</p>
+    <p class="panel-lead">点选模型上的疼痛位置，或从下方选择。左右侧以模型自身为准。</p>
     <div class="quick-grid">
       ${['shoulder', 'low', 'hip', 'knee', 'elbow', 'ankle'].map(key => `
         <button class="quick-btn" data-key="${key}">${regions[key][0]}<span>→</span></button>
       `).join('')}
     </div>
-    <button class="btn-secondary" data-act="list">查看全部 21 个解剖部位</button>
+    <button class="btn-secondary" data-act="list">查看全部部位</button>
     <a class="home-search-bar" href="#library">
       <span>⌕</span>
-      <span>按训练动作或名称检索（如：卧推肩前痛、深蹲髋夹痛、TFCC…）</span>
+      <span>按动作或损伤名称查找，如卧推、肩峰撞击</span>
+    </a>
+    <a class="line-teaser" href="#lines/back">
+      <svg viewBox="0 0 72 64" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.2">${Array.from({length:9},(_,i)=>`<path opacity="${.4+i*.07}" d="M${i*4+3} 63 C${52-i} 48 ${10+i*5} 18 ${37+i*4} 1"/>`).join('')}</g><circle cx="36" cy="34" r="3" fill="currentColor"/></svg>
+      <span><strong>探索肌筋膜线路</strong><small>沿浅背线，从脚跟看到颈后</small></span><b>↗</b>
     </a>
     <div class="home-links">
       <button class="text-link-btn" data-act="help">哪些表现需要优先就医？</button>
@@ -286,6 +469,10 @@ function titleBar() {
     </div>
     <h2 class="panel-title">${lr}${regions[part][0]}</h2>
     ${en ? `<div class="cond-en">${en}</div>` : ''}
+    <div class="focus-tools">
+      ${center.includes(part)?'':`<div class="segmented">${[-1,0,1].map((d,i)=>`<button data-side="${d}" aria-pressed="${side===d}">${['右侧','两侧','左侧'][i]}</button>`).join('')}</div>`}
+      <button class="text-link-btn" data-act="focus">放大查看 ⤢</button>
+    </div>
   `;
 }
 
@@ -323,15 +510,15 @@ function choose(key, d = 0, reorient = true) {
     liftFilter = '';
     phaseFilter = '';
   }
-  if (reorient) yaw = rear.includes(key) ? Math.PI : 0;
-  render();
+  if (reorient && !line) moveTo(rear.includes(key)?Math.PI:0);
+  else render();
 
   const s = regions[key];
   let html = titleBar() + `
     <div class="info-block">
       <div class="between">
         <span class="kicker">主要解剖结构</span>
-        <button class="text-link-btn" data-act="bone">${bones ? '返回体表视图' : '查看骨骼位置 ↗'}</button>
+        <button class="text-link-btn" data-act="bone">${bones ? '查看肌肉' : '查看骨骼'}</button>
       </div>
       <p>${s[1]}</p>
     </div>
@@ -366,7 +553,7 @@ function choose(key, d = 0, reorient = true) {
   }
 
   panel.innerHTML = html + spotlight(key, !s[3]);
-  scrollPanel();
+  if (!line && (changedPart || reorient)) scrollPanel();
 }
 
 function prefix() {
@@ -551,11 +738,20 @@ if (document.addEventListener) {
     if (act === 'list') list();
     if (act === 'help') help();
     if (act === 'back') choose(part, side, false);
+    if(b.dataset.side!==undefined && !b.dataset.tag){
+      side=+b.dataset.side;
+      panel.querySelectorAll('[data-side]').forEach(el=>el.setAttribute('aria-pressed',String(+el.dataset.side===side)));
+      panel.querySelector('.panel-title').textContent=(side<0?'右侧 · ':side>0?'左侧 · ':'')+regions[part][0];
+      if(zoom>1.04)changeZoom(0);else render();
+    }
+    if(act==='focus'){
+      const [x,y]=locations[part],a=rear.includes(part)?Math.PI:0;
+      moveTo(a,side||!x?2.6:Math.min(2.6,viewportWidth*900/viewportHeight/(x+55)),x*side*Math.cos(a),clamp(y,243,1605));
+      if(innerWidth<=780)window.scrollTo(0,0);
+    }
     if (act === 'bone') {
-      bones = !bones;
-      rotate(rear.includes(part) ? Math.PI : 0);
-      if (part) choose(part, side, false);
-      if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+      setLayer(bones?'muscle':'inner');
+      if (innerWidth<=780) window.scrollTo(0, 0);
     }
     if (act === 'ok') plan();
     if (act === 'stop') {
@@ -575,8 +771,8 @@ if (document.addEventListener) {
   });
 }
 
-if (typeof window !== 'undefined' && window.addEventListener) {
-  window.addEventListener('resize', markers);
+if (vp?.addEventListener) {
+  setupViewer();
+  setupLines();
 }
-
 home();

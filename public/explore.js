@@ -570,13 +570,18 @@ function route() {
   bucket.replaceChildren();
   bucket.hidden = tab === 'map';
   $('map').hidden = tab !== 'map';
-  document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.hash === '#' + tab ? 'page' : 'false'));
+  const inLines=page==='lines';
+  if(tab!=='map')pauseTour();
+  document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', (inLines?a.id==='linesLink':a.hash==='#'+tab) ? 'page' : 'false'));
 
   if (isCondition) conditionDetail(key);
   else if (isVideo) watch(key);
   else if (tab === 'library') library(k);
   else if (tab === 'videos') videos(k);
-  else render();
+  else {
+    if(line || inLines)lastY=0;
+    atlasMode(inLines?key||'back':'');
+  }
 
   if (typeof window.scrollTo === 'function') window.scrollTo(0, tab === 'map' ? lastY : 0);
 }

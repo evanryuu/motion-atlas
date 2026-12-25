@@ -16,9 +16,11 @@
   <script defer src="/data/conditions-knee.js?v=3"></script>
   <script defer src="/data/conditions-ankle.js?v=3"></script>
   <script defer src="/conditions.js?v=3"></script>
-  <script defer src="/body.js?v=3"></script>
-  <script defer src="/map.js?v=3"></script>
-  <script defer src="/explore.js?v=3"></script>
+  <link rel="stylesheet" href="/atlas.css?v=4">
+  <script defer src="/data/lines.js?v=4"></script>
+  <script defer src="/body.js?v=4"></script>
+  <script defer src="/map.js?v=4"></script>
+  <script defer src="/explore.js?v=4"></script>
 </head>
 <body>
   <header class="site-header">
@@ -32,6 +34,7 @@
       </a>
       <nav class="main-nav" aria-label="主要功能">
         <a href="#map">身体地图</a>
+        <a href="#lines/back" id="linesLink">肌筋膜线路</a>
         <a href="#library">运动损伤库</a>
         <a href="#videos">视频库</a>
       </nav>
@@ -44,26 +47,45 @@
 
   <main id="map">
     <section id="model">
-      <div class="segmented layers" role="group" aria-label="视图图层">
-        <button id="outer" aria-pressed="true">体表视图</button>
-        <button id="inner" aria-pressed="false">骨骼示意</button>
+      <div class="atlas-tools">
+        <div class="segmented layers" role="group" aria-label="人体图层">
+          <button id="outer" aria-pressed="false">体表</button>
+          <button id="muscle" aria-pressed="true">肌肉</button>
+          <button id="inner" aria-pressed="false">骨骼</button>
+        </div>
+        <select hidden id="lineSelect" aria-label="选择肌筋膜线路"></select>
+        <div class="zoom" role="group" aria-label="缩放模型">
+          <button id="shrink" aria-label="缩小" title="缩小">−</button>
+          <button id="resetView" title="恢复初始视角" aria-label="恢复初始视角">1×</button>
+          <button id="grow" aria-label="放大" title="放大">+</button>
+        </div>
       </div>
-      <div class="space" id="viewport">
+      <div class="space" id="viewport" tabindex="0" aria-label="人体模型，左右方向键旋转，加减键缩放，零键复位">
         <div class="orbit" aria-hidden="true"></div>
-        <canvas id="person" width="460" height="850" aria-label="交互式 3D 人体模型，可左右拖动旋转或点击身体部位"></canvas>
+        <canvas id="person" width="460" height="850" aria-label="可旋转的人体解剖示意模型"></canvas>
+        <svg id="trace" aria-hidden="true"></svg>
         <div id="tags"></div>
+        <div id="modelCaption" hidden></div>
       </div>
       <div class="segmented angles" role="group" aria-label="视角切换">
         <button data-yaw="0" aria-pressed="true">正面</button>
-        <button data-yaw="1.57" aria-pressed="false">侧面</button>
-        <button data-yaw="3.14159" aria-pressed="false">背面</button>
-        <button id="list">全部部位</button>
+        <button data-yaw="1.570796">右侧</button>
+        <button data-yaw="3.141593">背面</button>
+        <button data-yaw="-1.570796">左侧</button>
+        <button id="list">部位列表</button>
       </div>
-      <p class="hint" id="hint">左右拖动旋转模型 · 点击体表或标签定位区域</p>
+      <div hidden id="tourBar">
+        <button id="prevStop" aria-label="上一段">‹</button>
+        <button id="tourPlay">逐段浏览</button>
+        <button id="nextStop" aria-label="下一段">›</button>
+        <button id="overview">全线</button>
+      </div>
+      <p class="hint" id="hint"></p>
     </section>
 
     <section id="panel" aria-live="polite">
       <div id="content"></div>
+      <div id="linePanel" hidden></div>
     </section>
   </main>
 

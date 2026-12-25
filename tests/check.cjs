@@ -98,3 +98,42 @@ assert(panel.innerHTML.includes('#condition/bicep'));
 assert(panel.innerHTML.includes('data-compare-batch='));
 
 console.log('OK', seen.size, 'regions', run('Object.keys(movies).length'), 'clips');
+
+// A mock GL sink checks the indexed buffers, camera and ray hits without requiring a GPU on CI.
+const draws = [], buffers = [];
+const api = new Proxy({
+  getProgramParameter: () => true,
+  bufferData: (_,data) => buffers.push(data),
+  drawElements: (_,count,type,offset) => draws.push([count,offset])
+}, { get: (t,k) => t[k] || (()=>{}) });
+const gpu = atlas({width:460,height:850,getContext:()=>api,addEventListener(){}});
+assert.equal(gpu.accelerated,true);
+assert(buffers[0].length/15<65536);
+assert(buffers[0].every(Number.isFinite));
+assert(buffers[1].every(i=>i<buffers[0].length/15));
+run(fs.readFileSync('public/data/lines.js','utf8'));
+const lines=run('Object.values(pathways)');
+assert.equal(lines.length,6);
+for (const l of lines) {
+  for (const [i,key] of l.stops) {
+    assert(keys.includes(key));
+    assert.equal(l.path[i].length,3);
+  }
+  model.draw(l.yaw,'',0,false,{muscles:true,route:l.code,color:[255,36,6]});
+  let highlighted=0;
+  for(let i=0;i<pixels.length;i+=4)if(pixels[i]>pixels[i+1]*3)highlighted++;
+  assert(highlighted>1000,l.name);
+}
+for (const angle of [0, Math.PI, -.93, 1.4]) {
+  const style={muscles:true,zoom:1.4,y:1070};
+  model.draw(angle,'',0,false,style);
+  gpu.draw(angle,'',0,false,style);
+  for(let y=70;y<840;y+=101) {
+    for(let x=110;x<360;x+=37) assert.equal(gpu.hit(x,y),model.hit(x,y));
+  }
+}
+assert.equal(draws.length,8);
+assert.equal(draws[1][1]/2+draws[1][0],buffers[1].length);
+gpu.draw(0,'hip',-1,false,{muscles:true,zoom:2,x:-108,y:845});
+assert.equal(gpu.hit(230,425),'hip:-1');
+console.log('OK indexed mesh, six pathways, rotated and zoomed muscle picking');
