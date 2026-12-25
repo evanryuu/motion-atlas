@@ -22,12 +22,12 @@ function mesh(rows,id,d=0,n=22){
  let l=rows.length
  for(let i=0;i<l-1;i++){
   let p=rows[i-1]||rows[i],a=rows[i],b=rows[i+1],q=rows[i+2]||b
-  let steps=bone?1:3
+  let steps=bone?1:(id==='head'||id===trunk?3:2)
   for(let k=0;k<steps;k++){let t=k/steps;ring(a.map((e,j)=>e+(b[j]-e)*t*t*(3-2*t)+.42*t*(1-t)*((b[j]-p[j])*(1-t)-(q[j]-e)*t)))}
  }
  ring(rows[l-1])
 }
-function oval(x,y,z,w,h,r,id,d=0,n=14){mesh(Array.from({length:11},(_,i)=>[y-h*cos(i*PI/10),x,z,w*sin(i*PI/10)+.01,r*sin(i*PI/10)+.01]),id,d,n)}
+function oval(x,y,z,w,h,r,id,d=0,n=14){mesh(Array.from({length:bone?7:11},(_,i)=>[y-h*cos(i*PI/(bone?6:10)),x,z,w*sin(i*PI/(bone?6:10))+.01,r*sin(i*PI/(bone?6:10))+.01]),id,d,n)}
 function trunk(y,z){return y<290?'neck':y<510?(z<0?'back':'chest'):y<751?(z<0?'low':'abdomen'):z<-.3?'glute':'hip'}
 mesh([[8,0,-15,10,13],[25,0,-15,55,65],[60,0,-15,78,89],[96,0,-11,83,99],[110,0,-11,82,99],[128,0,-10,79,99],[140,0,-6,76,95],[158,0,1,68,89],[179,0,13,60,77],[202,0,31,42,55],[217,0,57,18,23],[221,0,54,2,3]],'head',0,48)
 mesh([[117,0,-24,52,47],[195,0,-20,57,58],[247,0,-24,57,61],[271,0,-23,87,67],[298,0,-16,159,79],[327,0,-12,203,99],[386,0,-7,202,117],[445,0,-6,193,115],[463,0,-6,190,108],[502,0,-5,175,111],[560,0,-6,153,103],[611,0,0,146,99],[660,0,6,141,101],[715,0,2,151,107],[750,0,-5,166,110],[784,0,-8,175,108],[844,0,-13,183,117],[902,0,-10,167,112],[938,0,0,124,83],[963,0,0,52,52],[971,0,0,12,15]],trunk,0,48)
@@ -42,37 +42,89 @@ for(let d of [-1,1]){
  mesh([[1725,163,13,23,30],[1759,168,34,37,77],[1790,180,66,44,121],[1817,184,70,47,126],[1826,183,66,43,124],[1828,184,66,9,100]],'foot',d)
 }
 bone=1
-oval(0,91,-12,77,83,86,'head');oval(0,153,28,54,55,48,'head')
-for(let i=0;i<24;i++){let y=161+i*25.5;oval(0,y,-41+24*cos(i*.31),i<7?19:27,11,21,y<295?'neck':y<520?'back':'low',0,10)}
-oval(0,404,91,16,98,10,'chest')
-oval(0,787,-38,34,74,20,"low");for(let k=0;k<12;k++){
- let w=113+60*sin(.22*k),y=304+k*23
- mesh([[y,0,0,w-9,87],[y+7,0,0,w,94],[y+14,0,0,w-9,87]],(y,v)=>v>0?'chest':'back',0,36)
+// Facial bones. Orbital and nasal depressions displace the anterior skull surface.
+const skullStart=V.length
+mesh([[12,0,-13,5,9],[21,0,-14,43,54],[39,0,-16,63,74],[70,0,-12,77,91],[90,0,-10,79,98],[97,0,-10,78,96],[106,0,-10,77,94],[116,0,-12,74,94],[126,0,-13,72,94],[134,0,-15,69,97],[140,0,-13,66,91],[148,0,-3,59,86],[158,0,21,44,61],[169,0,50,34,34],[174,0,59,28,21]],'head',0,56)
+for(let i=skullStart;i<V.length;i++){
+ const v=V[i],x=Math.abs(v[0]),y=v[1]
+ if(v[2]<36)continue
+ const dip=(p,q,a,b)=>1/(1+(((x-p)/a)**2+((y-q)/b)**2)**3)
+ v[2]+=12*dip(0,119,9,18)-31*dip(31,115,19,18)-24*dip(0,146,9,15)+10*dip(51,137,15,10)
 }
+mesh([[173,0,63,30,16],[181,0,61,35,21],[198,0,62,31,21],[208,0,67,21,14],[211,0,66,9,6]],'head')
+for(let i=0;i<24;i++){
+ const y=172+i*25.5,z=-44+23*cos(i*.31),w=i<7?16:i<19?21:28
+ oval(0,y,z,w,15,20,y<295?'neck':y<520?'back':'low',0,10)
+ oval(0,y+5,z-19,w*1.5,9,15,y<295?'neck':y<520?'back':'low',0,8)
+}
+mesh([[306,0,77,21,10],[339,0,93,17,9],[384,0,100,12,8],[456,0,98,13,8],[487,0,96,3,6]],'chest')
+mesh([[724,0,-52,25,13],[767,0,-67,52,24],[810,0,-77,49,17],[880,0,-59,15,13],[896,0,-49,5,5]],'low')
 for(let d of [-1,1]){
- function stick(x,y,z,X,Y,Z,r,id,a=id,b=id){
-  mesh([[y,x,z,r,r],[Y,X,Z,r,r]],id,d,12)
-  oval(x,y,z,r*1.48,r*1.47,r*1.52,a,d,10);oval(X,Y,Z,r*1.49,r*1.46,r*1.49,b,d,10)
+ // A tube follows each rib from its vertebral end, curving down and forward.
+ function rib(k){
+  const n=6,N=20,w=87+79*sin((k+1)*.206),y=288+k*20
+  const end=k<7?1:k<10?.94-.065*(k-7):.65-.12*(k-10)
+  const at=t=>{
+   const a=t*PI
+   return [d*(10+w*sin(a)),y+sin(a*.71)*(37+5*k)+16*t-(k>=7&&k<10?30:14)*t**6,
+     -62-26*sin(a*.98)+(143+18*sin(.265*k))*(1-cos(a))/2]
+  }
+  for(let i=0;i<=N;i++){
+   const t=i*end/N,[x,Y,z]=at(t),[X,,Z]=at(t+.01)
+   const angle=Math.atan2(Z-z,X-x)
+   const key=(z<0?'back':'chest')+':0'
+   for(let j=0;j<n;j++){
+    const b=2*PI*j/n,r=cos(b)*(i===N&&k>=10?2:6.5)
+    const a=V.length-n,c=a+(j===n-1?1-n:1)
+    V.push([x-r*sin(angle),Y+sin(b)*6,z+r*cos(angle),0,0,0])
+    if(i)T.push([a,c,a+n,ids.indexOf(key),1],[c,c+n,a+n,ids.indexOf(key),1])
+   }
+  }
  }
- oval(105,323,52,97,11,16,'shoulder',d);oval(112,390,-86,55,73,12,'back',d)
- oval(94,788,-23,78,100,42,'hip',d)
- stick(98,793,1,23,880,45,23,'hip')
- stick(213,349,0,292,624,-7,17,'arm','shoulder','elbow')
- for(let i of [-1,1])stick(301+i*12,627,-4,373+i*12,853,33,9,'forearm','elbow','wrist')
- oval(377,864,36,23,20,21,'wrist',d)
- for(let k=0;k<4;k++)stick(365+k*11,866,43-k*7,397+k*16,1014-Math.abs(k-1)*12,46-k*10,5,'hand')
- stick(363,890,41,349,948,66,6,'hand')
- stick(87,864,7,132,905,4,20,'hip')
- stick(132,906,4,121,1285,6,23,'quad','hip','knee')
- oval(121,1290,49,24,32,14,'knee',d)
- stick(123,1320,6,152,1734,5,18,'shin','knee','ankle')
- stick(157,1332,2,182,1736,4,9,'shin','knee','ankle')
- oval(164,1771,1,26,30,46,'ankle',d)
- for(let j=0;j<5;j++)stick(150+j*8,1760,32,146+j*17,1806,182-j*9,6,'foot')
+ for(let k=0;k<12;k++)rib(k)
+ function stick(x,y,z,X,Y,Z,r,id,a=id,b=id){
+  mesh([[y,x,z,r,r],[Y,X,Z,r,r]],id,d,10)
+  oval(x,y,z,r*1.39,r*1.37,r*1.4,a,d,8);oval(X,Y,Z,r*1.38,r*1.4,r*1.39,b,d,8)
+ }
+ // Jaw, clavicle, scapula
+ mesh([[132,58,16,6,10],[156,56,24,9,16],[178,50,34,11,22],[193,35,56,15,20],[202,22,62,13,14]],'head',d,12)
+ for(let i=0;i<5;i++)oval(3+i*6,173,83-i*i*.51,3.1,5,4,'head',d,6)
+ mesh([[303,168,32,20,9],[309,152,43,46,13],[318,94,68,59,13],[326,45,80,36,11],[332,21,81,11,6]],'shoulder',d)
+ mesh([[302,165,-37,10,7],[319,134,-60,56,14],[342,122,-82,69,15],[375,110,-94,57,13],[412,99,-99,34,9],[461,86,-91,6,4]],'back',d)
+ // Ilium, pubic ramus and ischium
+ mesh([[697,125,-18,10,14],[709,118,-25,39,34],[737,105,-32,64,48],[774,98,-43,65,47],[803,90,-41,55,42],[840,85,-19,32,34],[865,82,-6,26,25],[900,76,-29,18,19],[922,64,-32,14,11]],'hip',d)
+ mesh([[841,81,1,14,17],[855,62,22,25,16],[866,38,43,30,18],[878,17,59,17,17],[893,15,59,13,14],[916,42,3,13,16],[924,61,-26,12,12]],'hip',d)
+ // Long bones have narrower shafts and widened articular ends.
+ oval(207,349,0,28,30,29,'shoulder',d)
+ mesh([[329,217,0,11,13],[359,223,0,23,25],[405,232,0,15,15],[476,257,1,17,15],[557,278,-1,13,13],[600,286,-6,23,20],[620,290,-8,32,20],[632,292,-9,18,16]],y=>y<580?'arm':'elbow',d,16)
+ for(let i of [-1,1])stick(298+i*15,628,-7,374+i*14,850,31,i>0?9:10,'forearm','elbow','wrist')
+ for(let j=0;j<5;j++)oval(360+j*9,859+(j%2)*12,37-j*3,9,12,13,'wrist',d,8)
+ for(let j=0;j<4;j++){
+  let x=377+j*17,z=56-j*11,L=[68,77,71,53][j]
+  stick(365+j*12,875,43-j*6,x,947,z,5,'hand')
+  for(let i=0;i<3;i++)stick(x+6*i,950+L*i/3,z-i*2,x+6*i+5,948+L*(i+1)/3,z-2-i*2,4-i*.5,'hand')
+ }
+ stick(363,886,41,352,914,58,6,'hand');stick(352,917,58,350,944,66,5,'hand')
+ stick(88,855,1,133,897,3,19,'hip')
+ mesh([[867,147,0,9,10],[886,142,-1,23,25],[932,128,2,24,26],[998,118,10,19,20],[1120,119,17,18,19],[1203,120,12,20,23],[1248,122,4,31,29],[1270,122,1,40,35],[1280,122,0,37,28]],y=>y<930?'hip':y<1241?'quad':'knee',d,16)
+ for(let i of [-1,1])oval(123+i*18,1279,-2,22,22,34,'knee',d)
+ oval(121,1290,49,24,31,13,'knee',d)
+ mesh([[1305,122,2,37,32],[1324,122,8,39,33],[1347,124,13,29,27],[1432,136,10,20,18],[1573,147,5,14,15],[1684,154,5,16,17],[1728,156,2,23,23],[1740,156,1,21,17]],y=>y<1346?'knee':y<1676?'shin':'ankle',d,16)
+ stick(163,1332,1,187,1744,3,8,'shin','knee','ankle')
+ oval(164,1752,2,25,20,30,'ankle',d)
+ oval(168,1788,-14,29,27,36,'foot',d)
+ oval(170,1777,38,31,19,31,'foot',d)
+ for(let j=0;j<5;j++){
+  const x=149+j*17,z=141-j*6
+  stick(150+j*9,1771,50,x,1802,z,6,'foot')
+  oval(x,1806,z+11,7-j*.5,7-j*.5,15,'foot',d,8)
+  oval(x+1,1807,z+32-j*1.6,7-j*.5,6-j*.5,11,'foot',d,8)
+ }
 }
 // Muscle and fascia sweeps. Coordinates in mm, y measured from the crown.
 // Each station describes the centre, width and thickness; roll follows the flank.
 // Route codes are shared with lines.js. A band can belong to multiple routes.
+const movingBands=[]
 const materials=[{routes:''},{routes:''}]
 const mix=(a,b,t)=>a+(b-a)*t
 function spline(rows,i,t){
@@ -99,6 +151,10 @@ for(const d of [-1,1]){
     if(i-off>=n){
      const A=i-n,B=A+(j===n-1?1-n:1)
      T.push([A,B,i,id,mat],[B,B+n,i,id,mat])
+     if(k%2===0&&j%2===0){
+      const C=i-2*n,D=C+(j===n-2?2-n:2)
+      movingBands.push([C,D,i,id,mat],[D,D+2*n,i,id,mat])
+     }
     }
    }
   }
@@ -212,7 +268,11 @@ void main(){
   fibre=vec2(surface.x,(1.-pale)*scale.w);
  }
  if(selection.z>0.)pigment=onRoute?accent:vec3(.36,.44,.53)*(muscle?1.:.78);
- if(picked)pigment=vec3(.18,.93,.76);
+ if(selection.x==${areas.indexOf('hip')+1}. && layer!=1.){
+  float dx=(selection.y==0.?abs(position.x):position.x*selection.y)-111.;
+  vec3 delta=vec3(dx,position.y-852.,(position.z-63.)*.69);
+  pigment=mix(pigment,vec3(.18,.93,.76),1.-smoothstep(56.,136.,length(delta)));
+ }else if(picked)pigment=vec3(.18,.93,.76);
 }`
 const frag=`
 precision mediump float;
@@ -282,31 +342,60 @@ if(gl?.createShader){
 }
 const ctx=paint?null:canvas.getContext('2d')
 const P=new Float32Array(V.length*3),shade=new Float32Array(V.length)
+// Pack CPU fallback geometry once. During motion skip alternate muscle rings
+// and facets; restore the detailed surface and fibres as soon as motion stops.
+const packed=new Float32Array(V.length*10)
+for(let i=0;i<V.length;i++)packed.set(V[i],i*10)
+const packFaces=tris=>{
+ const out=new Uint16Array(tris.length*5)
+ for(let i=0;i<tris.length;i++)out.set(tris[i],i*5)
+ return out
+}
+const full=paint?null:packFaces(T)
+const fast=paint?null:packFaces(T.slice(0,boneStart).concat(movingBands))
+const visible=paint?null:new Uint8Array(V.length)
+if(!paint)for(let i=0;i<fast.length;i+=5)visible[fast[i]]=visible[fast[i+1]]=visible[fast[i+2]]=1
+const hipWeight=paint?null:new Float32Array(V.length)
+const points=V.length, boneVertex=T[boneStart][0], muscleVertex=T[muscleStart][0]
+if(!paint){T.length=0;V.length=0}
+movingBands.length=0
 let W,H,buf,depth,regs
-function project({ct,st,sc,x,y,w,h,layer}){
- for(let i=0;i<V.length;i++){
-  const v=V[i],j=i*3
-  const X=v[0]-(layer===2?v[8]||0:0), Z=v[2]-(layer===2?v[9]||0:0)
-  P[j]=w/2+(X*ct+Z*st-x)*sc;P[j+1]=h/2+(v[1]-y)*sc;P[j+2]=Z*ct-X*st
+function project({ct,st,sc,x,y,w,h,layer,moving,selected,side}){
+ const reduced=!paint&&moving&&layer===2
+ const blendHip=!paint&&selected==='hip'
+ const end=layer===2?points:layer===1?muscleVertex:boneVertex
+ for(let i=0;i<end;i++){
+  if(layer===2&&i===boneVertex)i=muscleVertex
+  if(reduced&&!visible[i])continue
+  const k=i*10,j=i*3
+  const X=packed[k]-(layer===2?packed[k+8]:0),Z=packed[k+2]-(layer===2?packed[k+9]:0)
+  P[j]=w/2+(X*ct+Z*st-x)*sc;P[j+1]=h/2+(packed[k+1]-y)*sc;P[j+2]=Z*ct-X*st
   if(paint)continue
-  const s=v[3]*ct+v[5]*st,f=v[5]*ct-v[3]*st
-  shade[i]=.28+.66*Math.max(0,-.46*s-.52*v[4]+.72*f)+.12*f+.34*(1-Math.abs(f))**3
+  if(blendHip){
+   const dx=(side?packed[k]*side:Math.abs(packed[k]))-111,dy=packed[k+1]-852,dz=(packed[k+2]-63)*.69
+   const t=Math.max(0,Math.min(1,(136-Math.sqrt(dx*dx+dy*dy+dz*dz))/80))
+   hipWeight[i]=t*t*(3-2*t)
+  }
+  const s=packed[k+3]*ct+packed[k+5]*st,f=packed[k+5]*ct-packed[k+3]*st,rim=1-Math.abs(f)
+  shade[i]=.28+.66*Math.max(0,-.46*s-.52*packed[k+4]+.72*f)+.12*f+.34*rim*rim*rim
  }
 }
-function raster({w,h,layer,route,color,selected,side}){
+function raster({w,h,layer,route,color,selected,side,moving}){
+ const tris=moving&&layer===2?fast:full, blendHip=selected==='hip'
  if(W!==w||H!==h){W=w;H=h;buf=ctx.createImageData(W,H);depth=new Float32Array(W*H);regs=new Int16Array(W*H)}
  const data=buf.data
  depth.fill(-1e4);regs.fill(-1);data.fill(0)
  const colors=regionId.map(id=>Math.abs(id)===areas.indexOf(selected)+1&&id*side>=0)
  const palette=materials.map((mat,i)=>route?mat.routes.includes(route)?color:i?[93,112,136]:[72,87,104]:
   i===0?layer===2?[166,153,143]:[162,188,211]:i===1||mat.tendon?[239,223,194]:[191+i%4*14,64+i%4*15,51+i%4*7])
- for(let q=0;q<(layer===2?T.length:layer===1?muscleStart:boneStart);q++){
-  if(layer===2&&q===boneStart)q=muscleStart
-  const tri=T[q],ia=tri[0],ib=tri[1],ic=tri[2],id=tri[3],kind=tri[4]
+ const end=layer===2?tris.length:5*(layer===1?muscleStart:boneStart)
+ for(let q=0;q<end;q+=5){
+  if(tris===full&&layer===2&&q===boneStart*5)q=muscleStart*5
+  const ia=tris[q],ib=tris[q+1],ic=tris[q+2],id=tris[q+3],kind=tris[q+4]
   let a=ia*3,b=ib*3,c=ic*3,x=P[a],y=P[a+1],u=P[b]-x,v=P[b+1]-y,r=P[c]-x,s=P[c+1]-y,det=u*s-r*v
   if(det>=-.00001)continue
   let x0=Math.max(0,Math.ceil(x+Math.min(0,u,r))),x1=Math.min(W-1,Math.floor(x+Math.max(0,u,r))),y0=Math.max(0,Math.ceil(y+Math.min(0,v,s))),y1=Math.min(H-1,Math.floor(y+Math.max(0,v,s)))
-  const sel=colors[id],rgb=sel?[46,237,194]:palette[kind],alpha=layer===1&&!kind?sel?108:38:255
+  const sel=colors[id],rgb=sel&&(!blendHip||kind===1)?[46,237,194]:palette[kind],alpha=layer===1&&!kind?sel?108:38:255
   let base=P[a+2]+(kind===1?900:0),db=P[b+2]-P[a+2],dc=P[c+2]-P[a+2],light=shade[ia],ls=shade[ib]-light,lt=shade[ic]-light
   for(let Y=y0;Y<=y1;Y++)for(let X=x0;X<=x1;X++){
    let B=((X-x)*s-(Y-y)*r)/det,C=(u*(Y-y)-v*(X-x))/det
@@ -314,9 +403,13 @@ function raster({w,h,layer,route,color,selected,side}){
    let Z=base+db*B+dc*C,k=Y*W+X;if(depth[k]>=Z)continue
    depth[k]=Z;regs[k]=id
    let m=k*4,L=Math.min(1.16,light+ls*B+lt*C)
-   if(kind>1&&!route&&!sel&&!materials[kind].tendon){
-    const p=V[ia],f=p[7]+(V[ib][7]-p[7])*B+(V[ic][7]-p[7])*C
-    const uv=p[6]+(V[ib][6]-p[6])*B+(V[ic][6]-p[6])*C
+   if(blendHip&&kind!==1){
+    const t=hipWeight[ia]*(1-B-C)+hipWeight[ib]*B+hipWeight[ic]*C
+    data[m]=mix(rgb[0],46,t)*L;data[m+1]=mix(rgb[1],237,t)*L;data[m+2]=mix(rgb[2],194,t)*L
+   }else if(!moving&&kind>1&&!route&&!sel&&!materials[kind].tendon){
+    const p=ia*10,h=ib*10,g=ic*10
+    const f=packed[p+7]+(packed[h+7]-packed[p+7])*B+(packed[g+7]-packed[p+7])*C
+    const uv=packed[p+6]+(packed[h+6]-packed[p+6])*B+(packed[g+6]-packed[p+6])*C
     const t=Math.max(0,Math.abs(f-.5)*5-1.5)*.85
     L+=.04*sin(uv*144.51)
     data[m]=mix(rgb[0],243,t)*L;data[m+1]=mix(rgb[1],218,t)*L;data[m+2]=mix(rgb[2],183,t)*L
@@ -329,7 +422,7 @@ function raster({w,h,layer,route,color,selected,side}){
 function draw(yaw,selected,side=0,bones=false,options={}){
  const {zoom=1,x=0,y=922,muscles=false,route='',color=[247,166,76]}=options
  const w=canvas.width,h=canvas.height,sc=h/1900*zoom
- state={ct:cos(yaw),st:sin(yaw),sc,x,y,w,h,layer:bones?1:muscles?2:0,selected,side,route,color}
+ state={ct:cos(yaw),st:sin(yaw),sc,x,y,w,h,layer:bones?1:muscles?2:0,selected,side,route,color,moving:!!options.moving}
  picked=false
  if(paint)paint(state)
  else{project(state);raster(state)}

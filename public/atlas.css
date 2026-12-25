@@ -186,3 +186,12 @@
 @media(prefers-reduced-motion:reduce){
   #map *,#map *::before,#map *::after {transition:none!important;animation:none!important}
 }
+#tags {transition:opacity .15s ease}
+#tags.away {opacity:0;visibility:hidden;transition:opacity .12s,visibility 0s .12s}
+#tags.away .tag {pointer-events:none}
+@media(max-width:780px){
+  #linePanel {display:flex;flex-direction:column}
+  .anatomy-note {order:-1;margin-bottom:16px;min-height:0}
+  #linePanel .panel-title {font-size:20px}
+  .line-stops {margin:8px 0}
+}

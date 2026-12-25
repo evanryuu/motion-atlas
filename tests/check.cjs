@@ -137,3 +137,14 @@ assert.equal(draws[1][1]/2+draws[1][0],buffers[1].length);
 gpu.draw(0,'hip',-1,false,{muscles:true,zoom:2,x:-108,y:845});
 assert.equal(gpu.hit(230,425),'hip:-1');
 console.log('OK indexed mesh, six pathways, rotated and zoomed muscle picking');
+
+// Check portrait-sized canvases, including the last motion frame before a tap.
+canvas.width=358;
+canvas.height=408;
+for(const moving of [true,false]){
+  model.draw(0,'hip',-1,false,{muscles:true,moving,zoom:2.6,x:-108,y:845});
+  assert.equal(model.hit(179,204),'hip:-1');
+  model.draw(Math.PI,'',0,true,{moving});
+  assert(pixels.some(v=>v>0));
+}
+console.log('OK portrait canvas and motion detail levels');

@@ -555,7 +555,7 @@ function watch(id) {
 }
 
 function route() {
-  const [page, key = ''] = location.hash.slice(1).split('/');
+  const [page, key = '', segment] = location.hash.slice(1).split('/');
   const k = Object.hasOwn(regions, key) ? key : '';
   const isCondition = page === 'condition' && !!byId(key);
   const isVideo = page === 'watch' && (Object.hasOwn(movies, key) || (key.startsWith('guide-') && Object.hasOwn(guides, key.slice(6))));
@@ -580,7 +580,7 @@ function route() {
   else if (tab === 'videos') videos(k);
   else {
     if(line || inLines)lastY=0;
-    atlasMode(inLines?key||'back':'');
+    atlasMode(inLines?key||'back':'',Number(segment));
   }
 
   if (typeof window.scrollTo === 'function') window.scrollTo(0, tab === 'map' ? lastY : 0);

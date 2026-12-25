@@ -52,7 +52,10 @@ const abbreviations = { ham:'大腿后侧',calf:'小腿后侧',foot:'足部' };
 function markers() {
   const tags = $('tags'), back = Math.cos(yaw)<0 ? 1 : 0;
   const visible = !line && zoom<1.04 && Math.abs(Math.sin(yaw))<.16;
-  if(tags.hidden===visible) tags.hidden = !visible;
+  if(tags.inert===visible || tags.inert===undefined){
+    tags.inert=!visible;
+    tags.classList.toggle('away',!visible);
+  }
   if (!visible || markerState === back+part+side) return;
   markerState = back+part+side;
   const h=viewportHeight,w=viewportWidth;
@@ -77,10 +80,10 @@ function markers() {
     e.style.cssText = 'top:'+px(h*(.5+(y-922)/1900))+';left:'+px(w/2+dir*column)+';--bar:'+px(Math.max(3,column-shift*x*h/1900));
   });
 }
-function render() {
+function render(moving=false) {
   if (!viewportWidth) return;
   view.draw(yaw,line?'':part,side,!line&&bones,{
-    zoom,x:panX,y:panY,muscles:!!line||layer==='muscle',route:line?.code,color:line?.rgb
+    moving,zoom,x:panX,y:panY,muscles:!!line||layer==='muscle',route:line?.code,color:line?.rgb
   });
   markers();
   if (line) drawTrace();
@@ -114,7 +117,7 @@ function moveTo(angle,z=1,x=0,y=922,ms=480,coast=false){
     const k=coast?1-(1-t)**3:t*t*(3-2*t);
     yaw=start+delta*k; zoom=a+(z-a)*k;
     panX=b+(x-b)*k; panY=c+(y-c)*k;
-    render();
+    render(t<1);
     frame=t<1?requestAnimationFrame(tick):0;
   }
   if(instant)tick(0);
@@ -181,9 +184,9 @@ function setupViewer(){
       }else if(!line && part)panX=locations[part][0]*side*Math.cos(yaw);
     }
     if(zoom>1.04)panY=clamp(drag.top-dy*1900/viewportHeight/zoom,80,1770);
-    if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;render(!!drag);});
   };
-  vp.onpointercancel=vp.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null;};
+  vp.onpointercancel=vp.onlostpointercapture=e=>{if(drag?.id===e.pointerId){drag=null;render();}};
   vp.onpointerup=e=>{
     if(!drag || e.pointerId!==drag.id)return;
     const d=drag;drag=null;
@@ -192,6 +195,7 @@ function setupViewer(){
       const angle=yaw+speed, snap=Math.round(angle/(Math.PI/2))*Math.PI/2;
       const target=Math.abs(snap-angle)<.105?snap:angle;
       if(Math.abs(target-yaw)>.01&&!reduceMotion.matches && zoom<=1.04)moveTo(target,zoom,panX,panY,315,true);
+      else render();
       return;
     }
     const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
@@ -243,12 +247,16 @@ function drawTrace(){
 function pauseTour(){
   if(tourTimer)clearTimeout(tourTimer);
   tourTimer=0;
-  if(line)$('tourPlay').textContent=station<0?'逐段浏览':'继续浏览';
+  if(line)$('tourPlay').textContent=station<0?'逐段浏览':station===line.stops.length-1?'重新浏览':'继续浏览';
 }
 function showStop(n,playing=false){
   if(!line)return;
   if(!playing)pauseTour();
   station=n;
+  if (location.hash.startsWith('#lines/')) {
+    const address='#lines/'+$('lineSelect').value+(n<0?'':'/'+(n+1));
+    if(location.hash!==address)history.replaceState(null,'',address);
+  }
   const current=line.stops[n];
   const caption=$('modelCaption');
   caption.hidden=!current;
@@ -275,7 +283,7 @@ function showStop(n,playing=false){
   }
   if(playing)tourTimer=setTimeout(()=>showStop(n===line.stops.length-1?-1:n+1,n<line.stops.length-1),4200);
 }
-function switchLine(id){
+function switchLine(id,step){
   pauseTour();
   const valid=Object.hasOwn(pathways,id)?id:'back';
   line=pathways[valid];
@@ -298,14 +306,14 @@ function switchLine(id){
       <a target="_blank" rel="noopener" href="https://www.anatomytrains.com/">Anatomy Trains ↗</a> ·
       <a target="_blank" rel="noopener" href="https://pubmed.ncbi.nlm.nih.gov/26281953/">肌筋膜链解剖研究综述 ↗</a>
     </details>`;
-  showStop(-1);
+  showStop(Number.isInteger(step)&&step>=1&&step<=line.stops.length?step-1:-1);
 }
-function atlasMode(id){
+function atlasMode(id,step){
   const enabled=!!id;
   $('map').classList.toggle('lines-mode',enabled);
   $('lineSelect').hidden=$('tourBar').hidden=trace.hidden=linePanel.hidden=!enabled;
   panel.hidden=enabled;
-  if(enabled)switchLine(id);
+  if(enabled)switchLine(id,step);
   else if(line){
     pauseTour();line=null;station=-1;
     $('modelCaption').hidden=true;trace.replaceChildren();pathNodes=[];
@@ -326,7 +334,10 @@ function setupLines(){
       showStop(+step.dataset.stop);
       if(innerWidth<=780)window.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'});
     }
-    if(area)choose(area.dataset.area);
+    if(area){
+      const d=line.code==='X' && station>=2 && !center.includes(area.dataset.area)?1:0;
+      choose(area.dataset.area,d);
+    }
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseTour();});
 }
@@ -553,7 +564,10 @@ function choose(key, d = 0, reorient = true) {
   }
 
   panel.innerHTML = html + spotlight(key, !s[3]);
-  if (!line && (changedPart || reorient)) scrollPanel();
+  if (!line && (changedPart || reorient)) {
+    if (innerWidth<=780)scrollPanel();
+    else if (window.scrollY>90)window.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'});
+  }
 }
 
 function prefix() {
