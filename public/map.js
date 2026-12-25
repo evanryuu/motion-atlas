@@ -81,9 +81,14 @@ vp.onpointerup=e=>{
  if(id){let [key,d]=id.split(':');choose(key,center.includes(key)?0:+d,false)}
 }
 function scrollPanel(){if(innerWidth<=780)$('panel').scrollIntoView({block:'start',behavior:'instant'})}
+function spotlight(k,locked=false){
+ const film=({shoulder:'肩痛的三个位置',hip:'深蹲时髋前夹痛',elbow:'肘内、肘外与肘窝',wrist:'握杠时手腕疼',knee:'膝前痛与关节缝痛',ankle:'脚踝和足跟痛'})[k]
+ const guide=film?'<a class="preview" href="#watch/guide-'+k+'"><img src="/media/guide-'+k+'.jpg" alt=""><span><small>位置讲解 · 21 秒</small><b>'+film+'</b></span><i>▶</i></a>':''
+ return '<div class="related">'+guide+'<div><a href="#library/'+k+'">查'+regions[k][0]+'常见问题 ↗</a>'+(regions[k][3]?'<a href="#videos/'+k+'">'+(locked?'仅看示范':'看动作视频')+' ↗</a>':'')+'</div></div>'
+}
 function home(){
  part='';side=0;kind=-1;render()
- panel.innerHTML='<span class="eyebrow">身体地图</span><h1>哪里不舒服？</h1><p>点一下身体。后背和臀部，转过去看。</p><div class="quick">'+['neck','shoulder','low','hip','knee','ankle'].map(key=>'<button data-key="'+key+'">'+regions[key][0]+'<span>↗</span></button>').join('')+'</div><button class="action" data-act="list">查看全部 21 个部位</button><button class="quiet" data-act="help">哪些情况要先去医院？</button>'
+ panel.innerHTML='<span class="eyebrow">身体地图</span><h1>哪里不舒服？</h1><p>点身体选位置，也可以直接查动作。</p><div class="quick">'+['neck','shoulder','low','hip','knee','ankle'].map(key=>'<button data-key="'+key+'">'+regions[key][0]+'<span>↗</span></button>').join('')+'</div><button class="action" data-act="list">查看全部 21 个部位</button><div class="lookup"><a href="#library">⌕　搜卧推、深蹲、肩峰撞击…</a><a href="#videos">▶　看视频</a></div><button class="quiet" data-act="help">哪些情况要先去医院？</button>'
 }
 function title(){
  let lr=side?(side<0?'右侧 · ':'左侧 · '):''
@@ -96,7 +101,7 @@ function choose(key,d=0,reorient=true){
  let s=regions[key],body=title()+'<div class="box"><span class="eyebrow">附近的结构</span><br>'+s[1]+'<br><button class="quiet" data-act="bone">查看骨骼位置 ↗</button></div>'
  if(!s[3])body+='<div class="box alert"><b>这个位置先不安排跟练</b><p>'+s[2]+'</p></div><button class="action secondary" data-act="help">查看就医提示</button>'
  else body+='<h3>最像哪种感觉？</h3><div class="choices">'+types.map(([a,b],i)=>'<button data-type="'+i+'"><b>'+a+'</b><small>'+b+'</small></button>').join('')+'</div><small>这里按感受选择下一步，不能用来确诊。</small>'
- panel.innerHTML=body;scrollPanel()
+ panel.innerHTML=body+spotlight(key,!s[3]);scrollPanel()
 }
 function prefix(){return title()+'<button data-act="back" class="chip">'+types[kind][0]+'　换一种 ↺</button>'}
 function evaluateType(n){
@@ -106,9 +111,11 @@ function evaluateType(n){
  '先松一松，别一下拉到底。只有活动起来舒服才继续。',
  '先退出引起顶痛的角度。不要反复挤压测试，也不要用力掰开。反复卡痛建议预约运动医学科。真的锁住不能动，立即就医。',
  '先停下会引出麻电感的动作。记录麻到哪里、持续多久，尽快就医评估。出现新发无力或麻木范围扩大，立即就医。',
- '暂停训练，不要靠练习判断伤势。明显肿痛、走路困难或活动受限，今天就去评估。',
+ '暂停训练。突然剧痛、关节红热或明显肿痛，今天就医。外伤后不能负重、畸形或麻木，立即急诊。',
  '先不跟练。记下疼痛位置、持续时间和触发动作。休息痛、夜间痛、反复或加重，建议尽快面诊。']
- panel.innerHTML=prefix()+'<p>'+tips[n]+'</p>'+safety+(n<2?'<p class="muted">刚受伤、近期手术、有医生限制、头晕或日常活动已受影响，也先暂停。仅适合成人轻微不适。</p><button class="action" data-act="ok">没有以上情况，日常活动正常</button><button class="action secondary" data-act="stop">有以上情况，或拿不准</button>':'<button class="action secondary" data-act="back">重新选择感受</button>')
+ const urgent=part==='hip'&&n===4?'<div class="box alert"><b>今天先别练髋</b><p>摔伤后剧痛、腿麻或不能负重，立即急诊。突然剧痛、髋部发热肿胀或伴发烧，今天就医。</p>记下疼痛何时开始、有没有撞伤。不用再深蹲试痛。</div>':'<p>'+tips[n]+'</p>'+safety
+ panel.innerHTML=prefix()+urgent+(n<2?'<p class="muted">刚受伤、近期手术、有医生限制、头晕或日常活动已受影响，也先暂停。仅适合成人轻微不适。</p><button class="action" data-act="ok">没有以上情况，日常活动正常</button><button class="action secondary" data-act="stop">有以上情况，或拿不准</button>':'<button class="action secondary" data-act="back">重新选择感受</button>')
+ panel.innerHTML+=spotlight(part,n>=2)
  scrollPanel()
 }
 function row(id,label){
@@ -119,6 +126,7 @@ function plan(){
  if(kind<0||kind>1||!regions[part][3])return
  let s=regions[part]
  panel.innerHTML=prefix()+'<p>'+s[2]+'</p><h3>先试一个动作</h3>'+row(s[3],kind?'轻松活动':'恢复活动')+'<p class="muted">先看一遍，按舒服的幅度试 2–3 次。轻松无痛、次晨也没加重，下次再试第二项。</p>'+row(s[4],'下一步 · 控制练习')+(['hip','glute'].includes(part)?'<a class="action secondary" href="/hip">髋部自测与跟练 ↗</a>':'')+'<div class="box alert">痛了、麻了、感觉不稳，马上停。第二天更不舒服就暂停，反复出现请就诊。</div><button class="action" data-act="home">回到身体地图</button>'
+ panel.innerHTML+=spotlight(part)
  scrollPanel()
 }
 function modal(name,html){
@@ -148,7 +156,7 @@ document.addEventListener('click',e=>{
  if(act==='back')choose(part,side,false)
  if(act==='bone'){bones=true;rotate(rear.includes(part)?Math.PI:0);window.scrollTo(0,0)}
  if(act==='ok')plan()
- if(act==='stop'){panel.innerHTML=prefix()+'<h3>今天先别练</h3>'+safety+'<p>拿不准时，先请医生或康复治疗师评估。</p>';scrollPanel()}
+ if(act==='stop'){panel.innerHTML=prefix()+'<h3>今天先别练</h3>'+safety+'<p>拿不准时，先请医生或康复治疗师评估。</p>'+spotlight(part,true);scrollPanel()}
 })
 window.addEventListener('resize',markers)
 home()

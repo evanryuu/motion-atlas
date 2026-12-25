@@ -28,3 +28,9 @@ for(let key of keys){
 }
 for(let id of run('Object.keys(movies)'))for(let ext of ['jpg','mp4'])assert(fs.statSync('public/media/'+id+'.'+ext).size>1000)
 console.log('OK',seen.size,'regions',run('Object.keys(movies).length'),'clips')
+run("choose('hip',-1);evaluateType(4)")
+assert(panel.innerHTML.includes('#watch/guide-hip'))
+assert(panel.innerHTML.includes('#videos/hip'))
+assert(!panel.innerHTML.includes('data-act="ok"'))
+assert(!panel.innerHTML.includes('data-video='))
+assert(panel.innerHTML.includes('立即急诊'))

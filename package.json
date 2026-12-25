@@ -1,10 +1,10 @@
 {
   "name": "motion-atlas",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scripts": {
     "start": "python3 -m http.server 8080 -d public --bind 127.0.0.1",
-    "test": "node tests/check.cjs && node tests/hip.cjs",
+    "test": "node tests/check.cjs && node tests/hip.cjs && node tests/explore.cjs",
     "clips": "bash tools/build.sh"
   },
   "devDependencies": {
