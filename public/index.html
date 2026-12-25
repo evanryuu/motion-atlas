@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b1020">
+<link rel="icon" href="/mark.svg">
+<title>Motion Atlas · 身体地图</title>
+<link rel="stylesheet" href="/theme.css">
+<script defer src="/body.js"></script>
+<script defer src="/map.js"></script>
+</head>
+<body>
+<header><div class="brand"><svg width="31" height="31" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.5"><path d="M3 29 12 9l9 21 9-21 7 17"/><circle cx="30" cy="9" r="3" fill="currentColor"/></svg>Motion Atlas</div><div class="nav"><button id="help">使用须知</button><a href="/hip" class="navlink">髋部跟练 ↗</a></div></header>
+<main>
+<section id="model">
+ <div class="layers"><button id="outer" aria-pressed="true">体表</button><button id="inner" aria-pressed="false">骨骼</button></div>
+ <div class="space" id="viewport">
+  <div class="orbit"></div><canvas id="person" width="460" height="850" aria-label="人体模型，可左右拖动旋转。也可按部位列表选择。"></canvas>
+  <div id="tags"></div>
+ </div>
+ <div class="angles"><button data-yaw="0">正面</button><button data-yaw="1.57">侧面</button><button data-yaw="3.14159">背面</button><button id="list">☷　部位</button></div>
+ <p class="hint" id="hint">左右拖动旋转 · 点身体或标签选位置</p>
+</section>
+<section id="panel"><div id="content"></div></section>
+</main>
+<footer><span>成人日常运动参考 · 模型只示意大致位置</span><button id="sources">资料来源 ↗</button></footer>
+<dialog id="modal"><div class="dialogTop"><b id="modalTitle"></b><button id="close" aria-label="关闭">×</button></div><div id="modalBody"></div></dialog>
+<noscript>需要启用 JavaScript 才能旋转人体和选择部位。</noscript>
+</body></html>
