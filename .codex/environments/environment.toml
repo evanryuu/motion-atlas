@@ -1,0 +1,15 @@
+version = 1
+name = "Motion Atlas"
+
+[setup]
+script = "npm test"
+
+[[actions]]
+name = "本地预览"
+icon = "run"
+command = "npm start"
+
+[[actions]]
+name = "运行测试"
+icon = "test"
+command = "npm test"
